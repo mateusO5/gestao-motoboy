@@ -7,7 +7,7 @@ export const ROUTES: RouteValue[] = [
   { name: 'Amaralina', value: 8 },
   { name: 'Caminho das Árvores', value: 9 },
   { name: 'Costa Azul', value: 9 },
-  { name: 'Candial', value: 9 },
+  { name: 'Candeal', value: 9 },
   { name: 'Cidade Jardim', value: 9 },
   { name: 'Horto Florestal', value: 9 },
   { name: 'Rio Vermelho', value: 9 },
@@ -45,7 +45,7 @@ export const PRIMARY_ROUTE_NAMES = [
   'Costa Azul',
   'Armação',
   'Amaralina',
-  'Candial',
+  'Candeal',
 ]
 
 export const DAILY_FEE = 35

@@ -288,17 +288,17 @@ Os tipos devem ser armazenados em `src/types` usando `type`, conforme o padrão 
 9. **Persistir o estado local**
    - salvar os dados em `localStorage`.
    - garantir carregamento inicial correto.
-   - [ ] Implementar persistência local.
+   - [x] Implementar persistência local.
 
 10. **Ajustar mobile e UX**
     - validar espaçamento, contraste e usabilidade mobile.
     - corrigir bottlenecks visuais.
-    - [ ] Ajustar layout para uso em celular.
+   - [x] Ajustar layout para uso em celular.
 
 11. **Revisar acessibilidade e finalização**
     - validar foco, botões, contraste e labels.
     - revisar lógica e acabamento final.
-    - [ ] Revisar acessibilidade e polimento.
+   - [x] Revisar acessibilidade e polimento.
 
 ## 10. Definição de pronto
 
