@@ -1,0 +1,51 @@
+import type { RouteValue } from '../types/routes'
+
+export const ROUTES: RouteValue[] = [
+  { name: 'Pituba', value: 8 },
+  { name: 'Itaigara', value: 8 },
+  { name: 'Nordeste', value: 8 },
+  { name: 'Amaralina', value: 8 },
+  { name: 'Caminho das Árvores', value: 9 },
+  { name: 'Costa Azul', value: 9 },
+  { name: 'Candial', value: 9 },
+  { name: 'Cidade Jardim', value: 9 },
+  { name: 'Horto Florestal', value: 9 },
+  { name: 'Rio Vermelho', value: 9 },
+  { name: 'Brotas', value: 10 },
+  { name: 'Armação', value: 10 },
+  { name: 'Stiep', value: 10 },
+  { name: 'Cabula', value: 13 },
+  { name: 'Horto Bela Vista', value: 13 },
+  { name: 'Santa Teresa', value: 13 },
+  { name: 'Imbui', value: 13 },
+  { name: 'Eng. Brotas', value: 13 },
+  { name: 'Pernambues', value: 12 },
+  { name: 'Federação', value: 12 },
+  { name: 'Eng. Federação', value: 12 },
+  { name: 'Boca do Rio', value: 15 },
+  { name: 'Pituaçu', value: 15 },
+  { name: 'Parque Bela Vista', value: 9 },
+  { name: 'Ondina', value: 15 },
+  { name: 'Luiz Anselmo', value: 15 },
+  { name: 'Graça', value: 15 },
+  { name: 'Garcia', value: 15 },
+  { name: 'Canela', value: 15 },
+  { name: 'Apipema', value: 15 },
+  { name: 'Matatu', value: 15 },
+  { name: 'Campo Grande', value: 16 },
+  { name: 'Dois de Julho', value: 16 },
+  { name: 'Barra', value: 16 },
+  { name: 'Barris', value: 16 },
+]
+
+export const PRIMARY_ROUTE_NAMES = [
+  'Pituba',
+  'Itaigara',
+  'Caminho das Árvores',
+  'Costa Azul',
+  'Armação',
+  'Amaralina',
+  'Candial',
+]
+
+export const DAILY_FEE = 35
