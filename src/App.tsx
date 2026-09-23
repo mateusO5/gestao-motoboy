@@ -3,8 +3,7 @@ import { useState } from 'react'
 import { DAILY_FEE, PRIMARY_ROUTE_NAMES, ROUTES } from './data/routes'
 
 const primaryRoutes = ROUTES.filter((route) => PRIMARY_ROUTE_NAMES.includes(route.name))
-const totalCurrent = primaryRoutes.reduce((sum, route) => sum + route.value, 0)
-const totalWithDailyFee = totalCurrent + DAILY_FEE
+const allRoutes = [...ROUTES].sort((firstRoute, secondRoute) => firstRoute.name.localeCompare(secondRoute.name))
 
 type Section = 'routes' | 'summary' | 'history'
 
@@ -15,7 +14,6 @@ const navigationItems: { id: Section; label: string }[] = [
 ]
 
 const historyItems = [
-  { label: 'Hoje', orders: primaryRoutes.length, trips: 1, value: totalWithDailyFee },
   { label: 'Ontem', orders: 12, trips: 2, value: 121 },
   { label: 'Esta semana', orders: 38, trips: 7, value: 392 },
 ]
@@ -23,6 +21,22 @@ const historyItems = [
 export default function App() {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [activeSection, setActiveSection] = useState<Section>('routes')
+  const [selectedRouteNames, setSelectedRouteNames] = useState<string[]>([])
+  const [showAllRoutes, setShowAllRoutes] = useState(false)
+
+  const visibleRoutes = showAllRoutes ? allRoutes : primaryRoutes
+  const selectedRoutes = ROUTES.filter((route) => selectedRouteNames.includes(route.name))
+  const totalCurrent = selectedRoutes.reduce((sum, route) => sum + route.value, 0)
+  const totalWithDailyFee = totalCurrent + DAILY_FEE
+  const totalTrips = selectedRoutes.length > 0 ? 1 : 0
+
+  const toggleRoute = (routeName: string) => {
+    setSelectedRouteNames((currentNames) =>
+      currentNames.includes(routeName)
+        ? currentNames.filter((name) => name !== routeName)
+        : [...currentNames, routeName],
+    )
+  }
 
   const selectSection = (section: Section) => {
     setActiveSection(section)
@@ -35,8 +49,8 @@ export default function App() {
         <section className="rounded-2xl bg-[#2d1a43] p-4 shadow-lg shadow-black/20">
           <h2 className="mb-4 text-lg font-semibold text-white">Resumo do dia</h2>
           <div className="grid grid-cols-3 gap-2">
-            <Metric label="Pedidos" value={primaryRoutes.length} />
-            <Metric label="Saídas" value={1} />
+            <Metric label="Pedidos" value={selectedRoutes.length} />
+            <Metric label="Saídas" value={totalTrips} />
             <Metric label="Total" value={`R$ ${totalWithDailyFee.toFixed(2)}`} />
           </div>
         </section>
@@ -48,7 +62,8 @@ export default function App() {
         <section className="rounded-2xl bg-[#2d1a43] p-4 shadow-lg shadow-black/20">
           <h2 className="mb-4 text-lg font-semibold text-white">Histórico</h2>
           <div className="space-y-3">
-            {historyItems.map((item) => (
+            {[{ label: 'Hoje', orders: selectedRoutes.length, trips: totalTrips, value: totalWithDailyFee }, ...historyItems].map(
+              (item) => (
               <div key={item.label} className="rounded-xl border border-white/10 bg-white/5 p-3">
                 <div className="flex items-center justify-between">
                   <span className="font-medium text-white">{item.label}</span>
@@ -58,7 +73,8 @@ export default function App() {
                   {item.orders} pedidos · {item.trips} saídas
                 </div>
               </div>
-            ))}
+              ),
+            )}
           </div>
         </section>
       )
@@ -67,23 +83,49 @@ export default function App() {
     return (
       <section className="rounded-2xl bg-[#2d1a43] p-4 shadow-lg shadow-black/20">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-white">Rotas prioritárias</h2>
-          <button type="button" className="text-xs font-medium text-violet-200">
-            Ver todas
+          <h2 className="text-lg font-semibold text-white">
+            {showAllRoutes ? 'Todas as rotas' : 'Rotas prioritárias'}
+          </h2>
+          <button
+            type="button"
+            className="text-xs font-medium text-violet-200"
+            onClick={() => setShowAllRoutes((currentValue) => !currentValue)}
+          >
+            {showAllRoutes ? 'Ver prioritárias' : 'Ver todas as rotas'}
           </button>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          {primaryRoutes.map((route) => (
+          {visibleRoutes.map((route) => (
             <button
               key={route.name}
               type="button"
-              className="rounded-xl border border-white/10 bg-white/5 px-3 py-3 text-left transition hover:bg-white/10"
+              aria-pressed={selectedRouteNames.includes(route.name)}
+              onClick={() => toggleRoute(route.name)}
+              className={`rounded-xl border px-3 py-3 text-left transition hover:bg-white/10 ${
+                selectedRouteNames.includes(route.name)
+                  ? 'border-violet-300 bg-violet-500/30'
+                  : 'border-white/10 bg-white/5'
+              }`}
             >
               <div className="text-xs text-violet-200">{route.name}</div>
-              <div className="mt-1 text-lg font-semibold text-white">R$ {route.value}</div>
+              <div className="mt-1 flex items-center justify-between text-lg font-semibold text-white">
+                <span>R$ {route.value}</span>
+                {selectedRouteNames.includes(route.name) && <span className="text-sm">✓</span>}
+              </div>
             </button>
           ))}
+        </div>
+
+        <div className="mt-5 rounded-xl border border-white/10 bg-white/5 p-3 text-sm text-violet-200">
+          <div className="flex items-center justify-between">
+            <span>Saída atual</span>
+            <span className="font-semibold text-white">{selectedRoutes.length} pedidos</span>
+          </div>
+          <div className="mt-2 flex items-center justify-between">
+            <span>Valor da saída</span>
+            <span className="font-semibold text-white">R$ {totalCurrent.toFixed(2)}</span>
+          </div>
         </div>
 
         <button

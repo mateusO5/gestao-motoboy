@@ -270,18 +270,18 @@ Os tipos devem ser armazenados em `src/types` usando `type`, conforme o padrão 
 6. **Implementar rota prioritária**
    - criar lista de 7 bairros principais.
    - permitir seleção visual desses bairros.
-   - [ ] Implementar seleção dos bairros priorizados.
+   - [x] Implementar seleção dos bairros priorizados.
 
 7. **Implementar visão completa de rotas**
    - criar botão “Ver todas as rotas”.
    - listar todos os bairros em ordem alfabética.
-   - [ ] Implementar listagem completa.
+   - [x] Implementar listagem completa.
 
 8. **Calcular saídas e valores**
    - somar a rota selecionada;
    - calcular quantidade de pedidos e saídas;
    - incluir a diária fixa no ganho atual.
-   - [ ] Implementar lógica de cálculo do ganho e totais.
+   - [x] Implementar lógica de cálculo do ganho e totais.
 
 ### Fase 4: Qualidade e acabamento
 
