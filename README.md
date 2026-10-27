@@ -34,11 +34,12 @@ O projeto possui uma interface escura em tons de roxo, navegação simples e per
 - Vite
 - Tailwind CSS 4
 - Oxlint
+- Vitest para testes unitários de domínio
 - `localStorage` para persistência no navegador
 
 ## Requisitos
 
-- Node.js 20 ou superior
+- Node.js 22.12.0 ou superior
 - npm
 
 ## Instalação
@@ -75,18 +76,34 @@ Visualiza a build de produção localmente:
 npm run preview
 ```
 
+Executa os testes unitários:
+
+```bash
+npm test
+```
+
 ## Estrutura principal
 
 ```text
 src/
-├── App.tsx              # Layout, navegação e regras principais do app
-├── data/
-│   └── routes.ts         # Bairros, valores e rotas prioritárias
-├── types/
-│   └── routes.ts         # Tipos compartilhados do domínio
-├── index.css             # Estilos globais e acessibilidade visual
-└── main.tsx              # Inicialização do React
+├── App.tsx                    # Composição da aplicação e navegação atual
+├── components/                # Componentes compartilhados
+├── data/                      # Dados iniciais de bairros e tarifas
+├── domain/                    # Regras de domínio e testes
+├── features/                  # Seções de rotas, resumo e histórico
+├── services/api/              # Cliente HTTP da futura API
+├── types/                     # Tipos compartilhados
+├── index.css                  # Estilos globais
+└── main.tsx                   # Inicialização do React
 ```
+
+## Preparação da versão desktop
+
+A Fase 1 do PRD complementar foi concluída: decisões arquiteturais, contrato inicial da API, organização do front-end e testes unitários de domínio estão documentados e estruturados. A implementação atual ainda é a aplicação web; Electron, backend Fastify e persistência MySQL serão entregues nas fases seguintes.
+
+- Decisões e plano de implementação: [`.docs/prd-complementar.md`](.docs/prd-complementar.md).
+- Contrato inicial da API: [`.docs/api-contract.md`](.docs/api-contract.md).
+- Configure `VITE_API_BASE_URL` em `.env.local` para chamadas futuras. O arquivo `.env.example` contém um exemplo sem credenciais.
 
 ## Persistência local
 
