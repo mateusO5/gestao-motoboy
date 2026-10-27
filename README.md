@@ -1,31 +1,25 @@
-# App Entregador
+# Gestão Motoboy
 
-Aplicação mobile-first para entregadores controlarem rotas, saídas e ganhos do dia.
-O projeto possui uma interface escura em tons de roxo, navegação simples e persistência local, sem necessidade de backend.
+Sistema administrativo para registrar saídas de entregadores, acompanhar valores e consultar relatórios.
+A interface escura em tons de roxo consome a API Node.js/MySQL do projeto; o empacotamento desktop (Electron) pertence à Fase 4.
 
 ## Funcionalidades
 
-- Visualização dos ganhos atuais e da diária fixa de R$ 35,00.
-- Seleção de bairros para montar uma saída.
-- Lista inicial com bairros prioritários.
-- Consulta da lista completa de bairros em ordem alfabética.
-- Cálculo do valor e da quantidade de pedidos de cada saída.
-- Registro da saída pelo botão **Entregar pedido**.
-- Finalização explícita do turno pelo botão **Turno finalizado**.
-- Resumo do dia com quantidade de pedidos, saídas, total acumulado e bairros realizados em cada saída.
-- Histórico dos dias registrados.
-- Persistência das rotas, saídas e históricos no `localStorage`.
-- Menu lateral com as seções de rotas, resumo e histórico.
+- Login de administrador (sessão mantida apenas em memória).
+- Cadastro, edição, desativação e reativação de entregadores; o histórico é preservado.
+- Seleção do entregador e dos bairros da saída, com rascunho salvo por entregador no servidor.
+- Lista inicial com bairros prioritários e consulta da lista completa em ordem alfabética.
+- Registro da saída com pedidos, valor e diária de R$ 35,00 aplicada uma vez por entregador/dia.
+- Resumo do dia e relatórios diário, semanal (segunda a domingo) e mensal, com filtro por entregador.
+- Histórico dos últimos 7 dias, do mais recente para o mais antigo.
 
 ## Como usar
 
-1. Abra a tela **Rotas por bairro**.
-2. Clique nos bairros que farão parte da saída.
-3. Confira a quantidade de pedidos e o valor da saída.
-4. Clique em **Entregar pedido** para registrar a saída.
-5. Repita o processo para as próximas saídas.
-6. Clique em **Turno finalizado** para salvar o total do dia no histórico e iniciar um novo turno.
-7. Use o menu lateral para consultar o resumo do dia ou o histórico.
+1. Inicie a API (veja [Executar a API localmente](#executar-a-api-localmente)) e, em outro terminal, `npm run dev`.
+2. Entre com o login criado por `npm run admin:create`.
+3. Na aba **Rotas**, escolha o entregador e clique nos bairros da saída.
+4. Confira pedidos e valor no painel e clique em **Registrar saída**.
+5. Consulte **Resumo**, **Relatórios** e **Entregadores** pelo menu lateral.
 
 ## Tecnologias
 
@@ -34,8 +28,8 @@ O projeto possui uma interface escura em tons de roxo, navegação simples e per
 - Vite
 - Tailwind CSS 4
 - Oxlint
-- Vitest para testes unitários de domínio
-- `localStorage` para persistência no navegador
+- Vitest para testes unitários
+- API Fastify com MySQL (workspace `server`)
 
 ## Requisitos
 
@@ -86,24 +80,52 @@ npm test
 
 ```text
 src/
-├── App.tsx                    # Composição da aplicação e navegação atual
-├── components/                # Componentes compartilhados
-├── data/                      # Dados iniciais de bairros e tarifas
-├── domain/                    # Regras de domínio e testes
-├── features/                  # Seções de rotas, resumo e histórico
-├── services/api/              # Cliente HTTP da futura API
-├── types/                     # Tipos compartilhados
+├── App.tsx                    # Alterna entre login e área administrativa
+├── components/                # Componentes compartilhados (métricas, mensagens, relatório)
+├── domain/                    # Regras de rotas, datas e valores, com testes
+├── features/                  # auth, shell, routes, deliverers, summary e reports
+├── services/api/              # Cliente HTTP e funções dos endpoints
+├── types/                     # Tipos da API
 ├── index.css                  # Estilos globais
 └── main.tsx                   # Inicialização do React
+shared/
+└── routes.ts                  # Rotas, tarifas e diária usadas pelo seed da API
+server/
+├── db/                         # Migrações e seeds MySQL
+└── src/                        # API Fastify, autenticação e relatórios
 ```
 
 ## Preparação da versão desktop
 
-A Fase 1 do PRD complementar foi concluída: decisões arquiteturais, contrato inicial da API, organização do front-end e testes unitários de domínio estão documentados e estruturados. A implementação atual ainda é a aplicação web; Electron, backend Fastify e persistência MySQL serão entregues nas fases seguintes.
+As Fases 1 a 3 do PRD complementar estão implementadas; a Fase 4 (Electron e instaladores) ainda não foi iniciada.
 
 - Decisões e plano de implementação: [`.docs/prd-complementar.md`](.docs/prd-complementar.md).
-- Contrato inicial da API: [`.docs/api-contract.md`](.docs/api-contract.md).
-- Configure `VITE_API_BASE_URL` em `.env.local` para chamadas futuras. O arquivo `.env.example` contém um exemplo sem credenciais.
+- Contrato da API: [`.docs/api-contract.md`](.docs/api-contract.md).
+- Crie `.env.local` com `VITE_API_BASE_URL=http://localhost:3000/api/v1` (veja `.env.example`). O valor não é segredo, mas o arquivo é ignorado pelo Git.
+
+### Executar a API localmente
+
+Requisitos adicionais: MySQL 8+, Node.js 22.12.0 ou superior, e um schema MySQL criado previamente para a aplicação.
+
+1. Copie `server/.env.example` para `server/.env` e preencha as credenciais de uma conta MySQL com acesso somente ao schema da aplicação. Não use credenciais de produção em ambiente local.
+2. Na raiz do projeto, instale os workspaces com `npm install`.
+3. Crie o esquema e os dados iniciais, depois provisione o primeiro administrador:
+
+```bash
+npm run db:migrate
+npm run db:seed
+npm run admin:create
+```
+
+O comando de provisionamento solicita login e senha interativamente e não fornece senha padrão. Em seguida, inicie o servidor da API:
+
+```bash
+npm run dev:api
+```
+
+A API escuta por padrão em `http://127.0.0.1:3000`, e o endpoint de verificação é `GET /health`. Configure `ALLOWED_ORIGINS` no `server/.env` para as origens estritamente necessárias. Em produção, use HTTPS e habilite TLS para a conexão MySQL.
+
+Os testes de integração MySQL são opcionais e exigem um banco isolado cujo nome termina em `_test`. Configure `MYSQL_TEST_HOST`, `MYSQL_TEST_USER` e `MYSQL_TEST_DATABASE` (mais porta/senha/TLS se necessário) para executá-los. Sem essas variáveis, a suíte unitária e os testes HTTP continuam executando, e apenas a verificação de integração real do MySQL fica ignorada.
 
 ## Persistência local
 
@@ -125,4 +147,4 @@ npm run lint
 npm run build
 ```
 
-O projeto não possui backend nem autenticação. Os dados permanecem apenas no navegador utilizado.
+A interface web consome a API autenticada; os dados são mantidos no MySQL e nada é gravado no `localStorage`.

@@ -1,40 +1,38 @@
-import { Metric } from '../../components/Metric'
+import { useState } from 'react'
+
+import { ReportView } from '../../components/ReportView'
+import { getTodayKey } from '../../domain/dates'
+import type { GestaoApi } from '../../services/api/gestaoApi'
+import { useReport } from '../reports/useReport'
 
 type SummarySectionProps = {
-  orderCount: number
-  tripCount: number
-  total: number
-  trips: string[][]
+  api: GestaoApi
 }
 
-export function SummarySection({ orderCount, tripCount, total, trips }: SummarySectionProps) {
+export function SummarySection({ api }: SummarySectionProps) {
+  const [date, setDate] = useState(getTodayKey)
+  const { report, loading, error, retry } = useReport(api, 'day', date)
+
   return (
-    <section className="rounded-2xl bg-[#2d1a43] p-4 shadow-lg shadow-black/20">
-      <h2 className="mb-4 text-lg font-semibold text-white">Resumo do dia</h2>
-      <div className="grid grid-cols-3 gap-2">
-        <Metric label="Pedidos" value={orderCount} />
-        <Metric label="Saídas" value={tripCount} />
-        <Metric label="Total" value={`R$ ${total.toFixed(2)}`} />
+    <section aria-labelledby="summary-title" className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h2 id="summary-title" className="text-2xl font-semibold text-white">Resumo do dia</h2>
+          <p className="mt-1 text-sm text-violet-200">Valores gerais e por entregador, direto do servidor.</p>
+        </div>
+        <label className="text-sm text-violet-200">
+          Data
+          <input
+            type="date"
+            value={date}
+            max={getTodayKey()}
+            onChange={(event) => event.target.value && setDate(event.target.value)}
+            className="mt-1 block rounded-xl border border-white/10 bg-[#1c1028] px-3 py-2 text-white"
+          />
+        </label>
       </div>
 
-      <div className="mt-5 border-t border-white/10 pt-4">
-        <h3 className="mb-3 text-sm font-semibold text-violet-100">Bairros por saída</h3>
-        {trips.length === 0 ? (
-          <p className="text-sm text-violet-300">Nenhuma saída realizada hoje.</p>
-        ) : (
-          <div className="space-y-3">
-            {trips.map((trip, index) => (
-              <div key={`${index}-${trip.join('-')}`} className="rounded-xl border border-white/10 bg-white/5 p-3">
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-sm font-semibold text-white">Saída {index + 1}</span>
-                  <span className="text-xs text-violet-300">{trip.length} bairros</span>
-                </div>
-                <p className="text-sm leading-6 text-violet-100">{trip.join(', ')}</p>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      <ReportView report={report} loading={loading} error={error} onRetry={retry} />
     </section>
   )
 }

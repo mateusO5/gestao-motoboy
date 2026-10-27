@@ -1,29 +1,38 @@
 import { describe, expect, it } from 'vitest'
 
-import { ALL_ROUTES, getCompletedRoutes, getSelectedRoutes, PRIMARY_ROUTES, sumRouteValues, toggleRouteSelection } from './routes'
+import type { Route } from '../types/api'
+import {
+  getAllRoutes,
+  getPrimaryRoutes,
+  getSelectedRoutes,
+  sumRouteValueCents,
+  toggleRouteSelection,
+} from './routes'
+
+const routes: Route[] = [
+  { id: 'b', name: 'Bairro B', valueCents: 900, priorityOrder: 2 },
+  { id: 'c', name: 'Bairro C', valueCents: 800, priorityOrder: null },
+  { id: 'a', name: 'Bairro A', valueCents: 800, priorityOrder: 1 },
+]
 
 describe('route domain helpers', () => {
-  it('exposes the seven prioritized routes and alphabetical complete list', () => {
-    expect(PRIMARY_ROUTES).toHaveLength(7)
-    expect(ALL_ROUTES.map((route) => route.name)).toEqual(
-      [...ALL_ROUTES.map((route) => route.name)].sort((first, second) => first.localeCompare(second)),
-    )
+  it('lists priority routes by priority and all routes alphabetically', () => {
+    expect(getPrimaryRoutes(routes).map((route) => route.id)).toEqual(['a', 'b'])
+    expect(getAllRoutes(routes).map((route) => route.id)).toEqual(['a', 'b', 'c'])
   })
 
-  it('calculates the selected and completed route totals', () => {
-    const selectedRoutes = getSelectedRoutes(['Pituba', 'Costa Azul'])
-    const completedRoutes = getCompletedRoutes([['Pituba'], ['Itaigara', 'rota inválida']])
+  it('sums selected route values in cents', () => {
+    const selected = getSelectedRoutes(routes, ['a', 'b', 'inexistente'])
 
-    expect(sumRouteValues(selectedRoutes)).toBe(17)
-    expect(completedRoutes.map((route) => route.name)).toEqual(['Pituba', 'Itaigara'])
-    expect(sumRouteValues(completedRoutes)).toBe(16)
+    expect(selected.map((route) => route.id)).toEqual(['a', 'b'])
+    expect(sumRouteValueCents(selected)).toBe(1700)
   })
 
   it('toggles a route without mutating the current selection', () => {
-    const current = ['Pituba']
+    const current = ['a']
 
-    expect(toggleRouteSelection(current, 'Itaigara')).toEqual(['Pituba', 'Itaigara'])
-    expect(toggleRouteSelection(current, 'Pituba')).toEqual([])
-    expect(current).toEqual(['Pituba'])
+    expect(toggleRouteSelection(current, 'b')).toEqual(['a', 'b'])
+    expect(toggleRouteSelection(current, 'a')).toEqual([])
+    expect(current).toEqual(['a'])
   })
 })

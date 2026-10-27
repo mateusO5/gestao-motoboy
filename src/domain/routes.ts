@@ -1,28 +1,27 @@
-import { PRIMARY_ROUTE_NAMES, ROUTES } from '../data/routes'
-import type { RouteValue } from '../types/routes'
+import type { Route } from '../types/api'
 
-export const PRIMARY_ROUTES = ROUTES.filter((route) => PRIMARY_ROUTE_NAMES.includes(route.name))
-
-export const ALL_ROUTES = [...ROUTES].sort((firstRoute, secondRoute) =>
-  firstRoute.name.localeCompare(secondRoute.name),
-)
-
-export function getSelectedRoutes(routeNames: string[]) {
-  return ROUTES.filter((route) => routeNames.includes(route.name))
+export function getPrimaryRoutes(routes: Route[]) {
+  return routes
+    .filter((route) => route.priorityOrder !== null)
+    .sort((first, second) => (first.priorityOrder ?? 0) - (second.priorityOrder ?? 0))
 }
 
-export function getCompletedRoutes(trips: string[][]) {
-  return trips
-    .flatMap((trip) => trip.map((routeName) => ROUTES.find((route) => route.name === routeName)))
-    .filter((route): route is RouteValue => route !== undefined)
+export function getAllRoutes(routes: Route[]) {
+  return [...routes].sort((first, second) => first.name.localeCompare(second.name))
 }
 
-export function sumRouteValues(routes: RouteValue[]) {
-  return routes.reduce((sum, route) => sum + route.value, 0)
+export function getSelectedRoutes(routes: Route[], routeIds: string[]) {
+  return routeIds
+    .map((routeId) => routes.find((route) => route.id === routeId))
+    .filter((route): route is Route => route !== undefined)
 }
 
-export function toggleRouteSelection(routeNames: string[], routeName: string) {
-  return routeNames.includes(routeName)
-    ? routeNames.filter((name) => name !== routeName)
-    : [...routeNames, routeName]
+export function sumRouteValueCents(routes: Route[]) {
+  return routes.reduce((sum, route) => sum + route.valueCents, 0)
+}
+
+export function toggleRouteSelection(routeIds: string[], routeId: string) {
+  return routeIds.includes(routeId)
+    ? routeIds.filter((id) => id !== routeId)
+    : [...routeIds, routeId]
 }

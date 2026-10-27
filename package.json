@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "workspaces": [
+    "server"
+  ],
   "engines": {
     "node": ">=22.12.0"
   },
@@ -11,7 +14,12 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run --exclude \"**/dist/**\"",
+    "dev:api": "npm --workspace server run dev",
+    "build:api": "npm --workspace server run build",
+    "db:migrate": "npm run build:api && npm --workspace server run db:migrate",
+    "db:seed": "npm run build:api && npm --workspace server run db:seed",
+    "admin:create": "npm run build:api && npm --workspace server run admin:create"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

@@ -6,7 +6,7 @@ type ApiErrorBody = {
   }
 }
 
-type ApiRequestOptions = Omit<RequestInit, 'body'> & {
+export type ApiRequestOptions = Omit<RequestInit, 'body'> & {
   body?: unknown
   sessionToken?: string
 }
@@ -76,7 +76,7 @@ export async function apiRequest(path: string, options: ApiRequestOptions = {}):
     return undefined
   }
 
-  const responseBody: unknown = await response.json()
+  const responseBody: unknown = await response.json().catch(() => undefined)
 
   if (!response.ok) {
     if (!isApiErrorBody(responseBody)) {
@@ -91,5 +91,22 @@ export async function apiRequest(path: string, options: ApiRequestOptions = {}):
     )
   }
 
+  if (responseBody === undefined) {
+    throw new ApiError('A API retornou uma resposta inválida.', response.status, 'INVALID_RESPONSE')
+  }
+
   return responseBody
+}
+
+export function getErrorMessage(error: unknown) {
+  if (error instanceof ApiError) {
+    return error.message
+  }
+
+  // fetch rejeita com TypeError quando não há conexão com a API.
+  if (error instanceof TypeError) {
+    return 'Não foi possível conectar à API. Verifique a conexão e tente novamente.'
+  }
+
+  return error instanceof Error ? error.message : 'Ocorreu um erro inesperado.'
 }

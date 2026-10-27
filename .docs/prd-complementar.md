@@ -309,71 +309,73 @@ As tarefas estão ordenadas para entregar primeiro a base e os contratos, depois
 
 ### Fase 2 — Persistência e API
 
-3. **Criar esquema MySQL e migrações**
-   - Definir tabelas, chaves estrangeiras, índices, unicidade da diária e armazenamento de valores exatos.
-   - Criar migrações versionadas e seeds idempotentes para rotas, tarifa e entregadores iniciais.
-   - Validar que a execução repetida das migrações/seeds não duplica ou apaga dados.
+> A API, migrações, seeds e testes de integração estão implementados. A execução contra um servidor MySQL real depende de configurar um banco isolado `_test`; esse serviço não está disponível no ambiente de desenvolvimento atual. A integração pode ser executada conforme as instruções do README.
 
-4. **Implementar a fundação do backend**
-   - Criar configuração por ambiente e conexão MySQL no servidor Node.js.
-   - Adicionar health check, tratamento centralizado e explícito de erros e validação de entrada.
-   - Implementar testes da conexão, migrações e erros operacionais sem expor segredos.
+3. [x] **Criar esquema MySQL e migrações**
+   - [x] Definir tabelas, chaves estrangeiras, índices, unicidade da diária e armazenamento de valores em centavos.
+   - [x] Criar migração versionada e seeds idempotentes usando uma fonte compartilhada para os bairros e valores iniciais.
+   - [x] Adicionar teste de integração opcional que executa migrações e seeds repetidamente e verifica os registros iniciais; a execução real requer o banco isolado `_test`.
 
-5. **Implementar autenticação administrativa**
-   - Criar provisionamento inicial sem credenciais embutidas no código.
-   - Implementar login, verificação segura de senha, sessão/token e encerramento de sessão.
-   - Proteger endpoints e testar acesso autenticado e não autenticado.
+4. [x] **Implementar a fundação do backend**
+   - [x] Criar configuração por ambiente e pool MySQL no servidor Node.js.
+   - [x] Adicionar health check, CORS com lista explícita de origens, limite de tentativas de login, validação e tratamento centralizado de erros.
+   - [x] Testar indisponibilidade da conexão, erros de requisição e integração de banco, sem expor detalhes internos.
 
-6. **Implementar API de entregadores e rotas**
-   - Consultar entregadores ativos e histórico de inativos.
-   - Implementar criação, edição e desativação sem remoção de registros relacionados.
-   - Expor rotas e tarifas necessárias à interface.
-   - Testar validação, unicidade aplicável e preservação de histórico.
+5. [x] **Implementar autenticação administrativa**
+   - [x] Criar comando de provisionamento inicial interativo, sem credenciais padrão ou segredos embutidos.
+   - [x] Implementar senha com hash scrypt, sessão opaca com token aleatório, expiração de 12 horas e logout com revogação.
+   - [x] Proteger endpoints e testar acesso não autenticado; adicionar teste de integração para login, sessão, logout e revogação.
 
-7. **Implementar rascunhos e registro de saídas**
-   - Persistir rascunhos separados por entregador.
-   - Registrar saída e itens em uma única transação, com cópia da tarifa aplicada.
-   - Rejeitar lista vazia, entregador inativo e dados inválidos.
-   - Testar concorrência e garantir que falhas não deixem saídas parciais.
+6. [x] **Implementar API de entregadores e rotas**
+   - [x] Consultar entregadores ativos e histórico de inativos.
+   - [x] Implementar criação, edição e desativação sem remoção de registros relacionados.
+   - [x] Expor rotas, tarifas e seleção dos bairros a partir da fonte de dados compartilhada.
+   - [x] Adicionar validação, conflito de nomes e testes de integração para manutenção e preservação do histórico.
 
-8. **Implementar resumo, diária e relatórios**
-   - Centralizar a regra de diária única por entregador/data.
-   - Implementar consultas diária, semanal e mensal, incluindo filtros por entregador.
-   - Aplicar limites de período no fuso horário de negócio.
-   - Testar limites de dia, semana e mês, dias sem atividade e valores com centavos.
+7. [x] **Implementar rascunhos e registro de saídas**
+   - [x] Persistir rascunhos separados por entregador.
+   - [x] Registrar saída e itens em uma única transação, preservando a tarifa aplicada e evitando diária duplicada sob concorrência.
+   - [x] Rejeitar lista vazia, rotas repetidas/inativas, entregador inativo e dados inválidos.
+   - [x] Adicionar testes de integração para rascunhos, saídas e aplicação única da diária.
+
+8. [x] **Implementar resumo, diária e relatórios**
+   - [x] Centralizar a diária de R$ 35,00 em centavos por entregador e aplicar no máximo uma por data de negócio.
+   - [x] Implementar consultas diárias, semanais e mensais, com filtro por entregador.
+   - [x] Aplicar limites de período no fuso `America/Bahia`.
+   - [x] Testar limites de calendário, valores monetários e relatórios sem atividade.
 
 ### Fase 3 — Interface administrativa
 
-9. **Construir o shell desktop e autenticação**
-   - Criar navegação desktop para Rotas, Resumo, Relatórios e Entregadores.
-   - Implementar login, encerramento de sessão, carregamento, erros e ausência de conexão.
-   - Conectar a interface à API autenticada.
+9. [x] **Construir o shell desktop e autenticação**
+   - [x] Criar navegação desktop para Rotas, Resumo, Relatórios e Entregadores.
+   - [x] Implementar login, encerramento de sessão, carregamento, erros e ausência de conexão.
+   - [x] Conectar a interface à API autenticada.
 
 10. **Implementar gestão de entregadores**
-    - Exibir os cinco registros iniciais e estados ativos/inativos.
-    - Implementar formulários de cadastro e edição e ação de desativação com confirmação.
-    - Validar atualização da lista e preservação do histórico.
+    - [x] Exibir os cinco registros iniciais e estados ativos/inativos.
+    - [x] Implementar formulários de cadastro e edição e ação de desativação com confirmação.
+    - [ ] Validar atualização da lista e preservação do histórico (a lista é recarregada da API após cada alteração; falta a verificação manual na interface com saídas registradas).
 
-11. **Implementar fluxo de rotas por entregador**
-    - Adaptar seleção prioritária e lista completa existentes.
-    - Implementar seleção do entregador, rascunhos independentes, limpeza do rascunho e registro da saída.
-    - Exibir bairros, quantidade de pedidos e valor da saída antes da confirmação.
-    - Implementar estados de sucesso e falha sem descartar dados não registrados.
+11. [x] **Implementar fluxo de rotas por entregador**
+    - [x] Adaptar seleção prioritária e lista completa existentes.
+    - [x] Implementar seleção do entregador, rascunhos independentes, limpeza do rascunho e registro da saída.
+    - [x] Exibir bairros, quantidade de pedidos e valor da saída antes da confirmação.
+    - [x] Implementar estados de sucesso e falha sem descartar dados não registrados.
 
 12. **Implementar resumo diário**
-    - Exibir valores gerais e por entregador para a data escolhida.
-    - Separar pedidos, saídas, ganho variável, diárias e total.
-    - Confirmar que os valores vêm da API e correspondem às saídas salvas.
+    - [x] Exibir valores gerais e por entregador para a data escolhida.
+    - [x] Separar pedidos, saídas, ganho variável, diárias e total.
+    - [ ] Confirmar que os valores vêm da API e correspondem às saídas salvas (leitura da API verificada; falta conferir manualmente após registrar saídas reais).
 
-13. **Implementar relatórios e histórico**
-    - Criar seleção de data, semana e mês calendário.
-    - Implementar filtro por entregador e visualização agregada.
-    - Exibir períodos sem dados e ordenar o histórico do mais recente para o mais antigo.
+13. [x] **Implementar relatórios e histórico**
+    - [x] Criar seleção de data, semana e mês calendário.
+    - [x] Implementar filtro por entregador e visualização agregada.
+    - [x] Exibir períodos sem dados e ordenar o histórico do mais recente para o mais antigo (histórico dos últimos 7 dias).
 
 14. **Finalizar adaptação visual e acessibilidade**
-    - Substituir o layout estreito mobile por composição desktop coerente com o tema existente.
-    - Validar diferentes dimensões de janela, contraste, teclado, foco, rótulos e confirmação de ações.
-    - Corrigir estados de carregamento, vazio, erro e sucesso em todas as telas.
+    - [x] Substituir o layout estreito mobile por composição desktop coerente com o tema existente.
+    - [ ] Validar diferentes dimensões de janela, contraste, teclado, foco, rótulos e confirmação de ações (rótulos, foco e confirmação implementados; falta a revisão visual manual).
+    - [x] Corrigir estados de carregamento, vazio, erro e sucesso em todas as telas.
 
 ### Fase 4 — Aplicativo desktop e entrega
 
