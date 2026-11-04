@@ -380,22 +380,22 @@ As tarefas estão ordenadas para entregar primeiro a base e os contratos, depois
 ### Fase 4 — Aplicativo desktop e entrega
 
 15. **Integrar Electron com segurança**
-    - Criar processo principal e preload mínimo.
-    - Manter isolamento de contexto e renderer sem acesso Node direto.
-    - Configurar a URL da API por ambiente sem incluir segredos.
-    - Testar abertura, navegação, sessão e chamadas à API no aplicativo empacotado.
+    - [x] Criar processo principal e preload mínimo.
+    - [x] Manter isolamento de contexto e renderer sem acesso Node direto.
+    - [x] Configurar a URL da API por ambiente sem incluir segredos (`VITE_API_BASE_URL` em build; origem `app://gestao` em `ALLOWED_ORIGINS`).
+    - [x] Testar abertura, navegação, sessão e chamadas à API no aplicativo desktop (abertura e login com a API real confirmados pelo usuário).
 
 16. **Configurar empacotamento Windows/macOS**
-    - Gerar instaladores para os sistemas definidos.
-    - Definir ícones, nome, versão e diretórios de dados/configuração.
-    - Documentar assinatura, permissões e avisos de segurança necessários para distribuição.
-    - Testar instalação limpa, atualização manual da versão e desinstalação sem apagar dados do servidor.
+    - [ ] Gerar instaladores para os sistemas definidos (NSIS para Windows gerado; o DMG para macOS só pode ser gerado em um Mac).
+    - [x] Definir ícones, nome, versão e diretórios de dados/configuração (ícone provisório em `build/icon.png`).
+    - [x] Documentar assinatura, permissões e avisos de segurança necessários para distribuição.
+    - [ ] Testar instalação limpa, atualização manual da versão e desinstalação sem apagar dados do servidor (manual).
 
 17. **Endurecer, validar e documentar a implantação**
-    - Executar lint, verificação de tipos, testes de domínio, API, banco e fluxo ponta a ponta.
-    - Validar instalação em Windows e macOS e comportamento com API indisponível.
-    - Documentar variáveis de ambiente, provisionamento do administrador, aplicação de migrações, backup/restauração do MySQL e execução de desenvolvimento.
-    - Confirmar que nenhuma senha, chave, string de conexão ou dado real foi incluído no repositório.
+    - [ ] Executar lint, verificação de tipos, testes de domínio, API, banco e fluxo ponta a ponta (lint, tipos e testes passaram; faltam integração MySQL e fluxo ponta a ponta manual).
+    - [ ] Validar instalação em Windows e macOS e comportamento com API indisponível (manual).
+    - [x] Documentar variáveis de ambiente, provisionamento do administrador, aplicação de migrações, backup/restauração do MySQL e execução de desenvolvimento.
+    - [x] Confirmar que nenhuma senha, chave, string de conexão ou dado real foi incluído no repositório.
 
 ## 12. Decisões técnicas a fechar no início da implementação
 

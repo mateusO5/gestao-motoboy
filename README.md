@@ -97,7 +97,7 @@ server/
 
 ## Preparação da versão desktop
 
-As Fases 1 a 3 do PRD complementar estão implementadas; a Fase 4 (Electron e instaladores) ainda não foi iniciada.
+As Fases 1 a 4 do PRD complementar estão implementadas (itens manuais pendentes estão indicados no PRD).
 
 - Decisões e plano de implementação: [`.docs/prd-complementar.md`](.docs/prd-complementar.md).
 - Contrato da API: [`.docs/api-contract.md`](.docs/api-contract.md).
@@ -127,16 +127,32 @@ A API escuta por padrão em `http://127.0.0.1:3000`, e o endpoint de verificaç�
 
 Os testes de integração MySQL são opcionais e exigem um banco isolado cujo nome termina em `_test`. Configure `MYSQL_TEST_HOST`, `MYSQL_TEST_USER` e `MYSQL_TEST_DATABASE` (mais porta/senha/TLS se necessário) para executá-los. Sem essas variáveis, a suíte unitária e os testes HTTP continuam executando, e apenas a verificação de integração real do MySQL fica ignorada.
 
-## Persistência local
+## Aplicativo desktop (Electron)
 
-Os dados são armazenados no navegador para manter o MVP simples e independente de backend.
-O aplicativo persiste:
+O aplicativo desktop é uma janela Electron (`electron/main.cjs` e `electron/preload.cjs`) com `contextIsolation` ativo, `nodeIntegration` desligado e `sandbox` ligado. O front-end empacotado é servido pelo esquema `app://gestao`, que precisa estar em `ALLOWED_ORIGINS` na API.
 
-- rotas selecionadas durante a montagem de uma saída;
-- saídas concluídas;
-- registros diários finalizados.
+A URL da API é definida em **tempo de build** por `VITE_API_BASE_URL` (não é segredo). Para produção, use HTTPS, por exemplo `VITE_API_BASE_URL=https://api.exemplo.com/api/v1 npm run desktop:dist:win`.
 
-Para começar com dados limpos durante o desenvolvimento, limpe o armazenamento local do site nas ferramentas do navegador.
+```bash
+npm run desktop:dev        # com `npm run dev` ativo; abre o Electron apontando para o Vite
+npm run desktop:start      # gera o build e abre o Electron localmente
+npm run desktop:dist:win   # instalador NSIS em release/ (executar no Windows)
+npm run desktop:dist:mac   # DMG em release/ (executar no macOS)
+```
+
+- Nome, versão e id do aplicativo ficam no `package.json` (`version`, `build`). Ícone: `build/icon.png` (provisório, 512x512; substitua pelo definitivo).
+- Dados de negócio ficam apenas no MySQL do servidor. O aplicativo não grava dados locais além do cache do Electron; a sessão vive em memória. Desinstalar não afeta o banco (`deleteAppDataOnUninstall: false`).
+- **Atualização manual:** aumente `version` no `package.json`, gere o instalador e execute-o por cima da versão instalada.
+- **Assinatura:** os instaladores gerados não são assinados. No Windows, o SmartScreen exibirá aviso até que haja certificado de assinatura de código (configure `CSC_LINK`/`CSC_KEY_PASSWORD` no ambiente de build, nunca no repositório). No macOS, é necessário Apple Developer ID e notarização; sem isso o Gatekeeper bloqueia o app (o usuário precisa liberar em Ajustes do Sistema > Privacidade e Segurança). O DMG só pode ser gerado em um Mac.
+- Com a API indisponível, a interface exibe a mensagem de erro de conexão e mantém o usuário na tela atual.
+
+## Implantação e operação
+
+- **Variáveis de ambiente da API:** veja `server/.env.example`. `ALLOWED_ORIGINS` deve listar apenas as origens necessárias (`app://gestao` para o desktop). Em produção, use HTTPS e `DATABASE_SSL=true`.
+- **Migrações:** `npm run db:migrate` (idempotente, com lock). Dados iniciais: `npm run db:seed`.
+- **Administrador:** `npm run admin:create` pede login e senha de forma interativa. Para recuperar o acesso, execute o mesmo comando no servidor com acesso ao banco.
+- **Backup/restauração do MySQL:** `mysqldump --single-transaction -u USUARIO -p gestao_motoboy > backup.sql` e `mysql -u USUARIO -p gestao_motoboy < backup.sql`. Defina frequência, retenção e responsável, e teste a restauração periodicamente.
+- Não versione `.env`, `.env.local`, `server/.env`, dumps de banco nem a pasta `release/`.
 
 ## Validação
 
@@ -145,6 +161,8 @@ Antes de considerar uma alteração pronta, execute:
 ```bash
 npm run lint
 npm run build
+npm run build:api
+npm test
 ```
 
-A interface web consome a API autenticada; os dados são mantidos no MySQL e nada é gravado no `localStorage`.
+A interface consome a API autenticada; os dados são mantidos no MySQL e nada é gravado no `localStorage`.

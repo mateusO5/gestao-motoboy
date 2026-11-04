@@ -2,10 +2,20 @@ import { useEffect, useRef, useState } from 'react'
 
 import { Message } from '../../components/Message'
 import { formatCents } from '../../domain/money'
-import { getAllRoutes, getPrimaryRoutes, getSelectedRoutes, sumRouteValueCents, toggleRouteSelection } from '../../domain/routes'
+import {
+  addRoute,
+  countOrders,
+  countRoute,
+  getAllRoutes,
+  getPrimaryRoutes,
+  getSelectedRoutes,
+  removeRoute,
+  sumRouteValueCents,
+} from '../../domain/routes'
 import { getErrorMessage } from '../../services/api/client'
 import type { GestaoApi } from '../../services/api/gestaoApi'
 import type { Deliverer, Route } from '../../types/api'
+import { AllowanceCard } from './AllowanceCard'
 
 type RoutesSectionProps = {
   api: GestaoApi
@@ -76,7 +86,7 @@ export function RoutesSection({ api, routes, deliverers, selectedDelivererId, on
   }
 
   const registerTrip = async () => {
-    if (!deliverer || selectedRouteIds.length === 0) {
+    if (!deliverer || orderCount === 0) {
       return
     }
 
@@ -101,6 +111,7 @@ export function RoutesSection({ api, routes, deliverers, selectedDelivererId, on
 
   const visibleRoutes = showAllRoutes ? getAllRoutes(routes) : getPrimaryRoutes(routes)
   const selectedRoutes = getSelectedRoutes(routes, selectedRouteIds)
+  const orderCount = countOrders(selectedRoutes)
   const tripValueCents = sumRouteValueCents(selectedRoutes)
   const routesDisabled = !deliverer || loadingDraft || busy || draftError !== null
 
@@ -130,6 +141,8 @@ export function RoutesSection({ api, routes, deliverers, selectedDelivererId, on
           </button>
         ))}
       </div>
+
+      {deliverer && <AllowanceCard api={api} delivererId={deliverer.id} delivererName={deliverer.name} />}
 
       {error && <Message kind="error">{error}</Message>}
       {draftError && (
@@ -161,24 +174,51 @@ export function RoutesSection({ api, routes, deliverers, selectedDelivererId, on
 
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-4">
             {visibleRoutes.map((route) => {
-              const selected = selectedRouteIds.includes(route.id)
+              const quantity = countRoute(selectedRouteIds, route.id)
               return (
-                <button
+                <div
                   key={route.id}
-                  type="button"
-                  aria-pressed={selected}
-                  disabled={routesDisabled}
-                  onClick={() => updateSelection(toggleRouteSelection(selectedRouteIds, route.id))}
-                  className={`rounded-xl border px-3 py-3 text-left transition hover:bg-white/10 ${
-                    selected ? 'border-violet-300 bg-violet-500/30' : 'border-white/10 bg-white/5'
+                  className={`rounded-xl border px-3 py-3 transition ${
+                    quantity > 0 ? 'border-violet-300 bg-violet-500/30' : 'border-white/10 bg-white/5'
                   }`}
                 >
-                  <div className="text-xs text-violet-200">{route.name}</div>
-                  <div className="mt-1 flex items-center justify-between text-lg font-semibold text-white">
-                    <span>{formatCents(route.valueCents)}</span>
-                    {selected && <span aria-hidden="true" className="text-sm">✓</span>}
-                  </div>
-                </button>
+                  <button
+                    type="button"
+                    disabled={routesDisabled}
+                    aria-label={`Adicionar ${route.name}`}
+                    onClick={() => updateSelection(addRoute(selectedRouteIds, route.id))}
+                    className="block w-full text-left hover:opacity-80"
+                  >
+                    <div className="text-xs text-violet-200">{route.name}</div>
+                    <div className="mt-1 text-lg font-semibold text-white">{formatCents(route.valueCents)}</div>
+                  </button>
+
+                  {quantity > 0 && (
+                    <div className="mt-2 flex items-center justify-between rounded-lg bg-black/20 px-1 py-1">
+                      <button
+                        type="button"
+                        disabled={routesDisabled}
+                        aria-label={`Diminuir ${route.name}`}
+                        onClick={() => updateSelection(removeRoute(selectedRouteIds, route.id))}
+                        className="h-8 w-8 rounded-md text-lg font-bold text-white hover:bg-white/10"
+                      >
+                        −
+                      </button>
+                      <span aria-live="polite" className="text-sm font-semibold text-white">
+                        {quantity}×
+                      </span>
+                      <button
+                        type="button"
+                        disabled={routesDisabled}
+                        aria-label={`Aumentar ${route.name}`}
+                        onClick={() => updateSelection(addRoute(selectedRouteIds, route.id))}
+                        className="h-8 w-8 rounded-md text-lg font-bold text-white hover:bg-white/10"
+                      >
+                        +
+                      </button>
+                    </div>
+                  )}
+                </div>
               )
             })}
           </div>
@@ -196,10 +236,10 @@ export function RoutesSection({ api, routes, deliverers, selectedDelivererId, on
             <p className="text-sm text-violet-200">Nenhum bairro selecionado.</p>
           ) : (
             <ul className="space-y-1 text-sm">
-              {selectedRoutes.map((route) => (
+              {selectedRoutes.map(({ route, quantity, valueCents }) => (
                 <li key={route.id} className="flex justify-between text-violet-100">
-                  <span>{route.name}</span>
-                  <span>{formatCents(route.valueCents)}</span>
+                  <span>{quantity > 1 ? `× ${route.name}` : route.name}</span>
+                  <span>{formatCents(valueCents)}</span>
                 </li>
               ))}
             </ul>
@@ -208,7 +248,7 @@ export function RoutesSection({ api, routes, deliverers, selectedDelivererId, on
           <div className="space-y-2 border-t border-white/10 pt-3 text-sm text-violet-200">
             <div className="flex justify-between">
               <span>Pedidos</span>
-              <span className="font-semibold text-white">{selectedRoutes.length}</span>
+              <span className="font-semibold text-white">{orderCount}</span>
             </div>
             <div className="flex justify-between">
               <span>Valor da saída</span>
@@ -218,7 +258,7 @@ export function RoutesSection({ api, routes, deliverers, selectedDelivererId, on
 
           <button
             type="button"
-            disabled={routesDisabled || selectedRoutes.length === 0}
+            disabled={routesDisabled || orderCount === 0}
             onClick={registerTrip}
             className="w-full rounded-xl bg-violet-500 px-4 py-3 text-sm font-semibold text-white transition hover:bg-violet-400 disabled:hover:bg-violet-500"
           >
@@ -226,7 +266,7 @@ export function RoutesSection({ api, routes, deliverers, selectedDelivererId, on
           </button>
           <button
             type="button"
-            disabled={routesDisabled || selectedRoutes.length === 0}
+            disabled={routesDisabled || orderCount === 0}
             onClick={() => updateSelection([])}
             className="w-full rounded-xl border border-violet-300/40 px-4 py-3 text-sm font-semibold text-violet-100 transition hover:bg-white/10 disabled:hover:bg-transparent"
           >

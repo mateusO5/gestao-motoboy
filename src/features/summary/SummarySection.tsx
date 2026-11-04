@@ -4,6 +4,7 @@ import { ReportView } from '../../components/ReportView'
 import { getTodayKey } from '../../domain/dates'
 import type { GestaoApi } from '../../services/api/gestaoApi'
 import { useReport } from '../reports/useReport'
+import { ResetDayButton } from '../reports/ResetDayButton'
 
 type SummarySectionProps = {
   api: GestaoApi
@@ -33,6 +34,7 @@ export function SummarySection({ api }: SummarySectionProps) {
       </div>
 
       <ReportView report={report} loading={loading} error={error} onRetry={retry} />
+      <ResetDayButton api={api} date={date} onReset={retry} />
     </section>
   )
 }

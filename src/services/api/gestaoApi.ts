@@ -1,6 +1,8 @@
 import type {
   Admin,
+  DailyAllowance,
   Deliverer,
+  DelivererDetail,
   RegisteredTrip,
   Report,
   ReportPeriod,
@@ -44,9 +46,14 @@ export function createGestaoApi(token: string, onUnauthorized: () => void) {
     createDeliverer: async (name: string) =>
       (await call<{ deliverer: Deliverer }>('/deliverers', { method: 'POST', body: { name } })).deliverer,
 
-    updateDeliverer: async (id: string, changes: { name?: string; active?: boolean }) =>
+    updateDeliverer: async (id: string, changes: { name?: string; active?: boolean; dailyAllowanceCents?: number }) =>
       (await call<{ deliverer: Deliverer }>(`/deliverers/${id}`, { method: 'PATCH', body: changes }))
         .deliverer,
+
+    getAllowance: (delivererId: string) => call<DailyAllowance>(`/deliverers/${delivererId}/allowance`),
+
+    setAllowance: (delivererId: string, valueCents: number) =>
+      call<DailyAllowance>(`/deliverers/${delivererId}/allowance`, { method: 'PUT', body: { valueCents } }),
 
     getDraft: async (delivererId: string) =>
       (await call<{ routeIds: string[] }>(`/deliverers/${delivererId}/draft`)).routeIds,
@@ -65,6 +72,14 @@ export function createGestaoApi(token: string, onUnauthorized: () => void) {
           body: { routeIds },
         })
       ).trip,
+
+    getDelivererDetail: (period: ReportPeriod, date: string, delivererId: string) => {
+      const query = new URLSearchParams({ period, date, delivererId })
+      return call<DelivererDetail>(`/reports/deliverer-detail?${query.toString()}`)
+    },
+
+    resetDay: (date: string) =>
+      call<{ date: string; deletedTrips: number }>('/reports/reset', { method: 'POST', body: { date } }),
 
     getReport: (period: ReportPeriod, date: string, delivererId?: string) => {
       const query = new URLSearchParams({ period, date })

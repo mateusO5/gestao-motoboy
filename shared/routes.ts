@@ -5,7 +5,8 @@ export type RouteDefinition = {
   priorityOrder: number | null
 }
 
-export const DAILY_ALLOWANCE_CENTS = 3500
+export const DEFAULT_ALLOWANCE_CENTS = 3500
+export const DIEGO_ALLOWANCE_CENTS = 5500
 
 export const INITIAL_ROUTES: RouteDefinition[] = [
   { id: 'pituba', name: 'Pituba', valueCents: 800, priorityOrder: 1 },
@@ -15,6 +16,7 @@ export const INITIAL_ROUTES: RouteDefinition[] = [
   { id: 'caminho-das-arvores', name: 'Caminho das Árvores', valueCents: 900, priorityOrder: 3 },
   { id: 'costa-azul', name: 'Costa Azul', valueCents: 900, priorityOrder: 4 },
   { id: 'candeal', name: 'Candeal', valueCents: 900, priorityOrder: 7 },
+  { id: 'pituba-perto', name: 'Pituba ( perto )', valueCents: 600, priorityOrder: 8 },
   { id: 'cidade-jardim', name: 'Cidade Jardim', valueCents: 900, priorityOrder: null },
   { id: 'horto-florestal', name: 'Horto Florestal', valueCents: 900, priorityOrder: null },
   { id: 'rio-vermelho', name: 'Rio Vermelho', valueCents: 900, priorityOrder: null },

@@ -4,7 +4,9 @@ import { ReportView } from '../../components/ReportView'
 import { dateToWeekInput, getTodayKey, monthInputToDate, weekInputToDate } from '../../domain/dates'
 import type { GestaoApi } from '../../services/api/gestaoApi'
 import type { Deliverer, ReportPeriod } from '../../types/api'
+import { DownloadReportButton } from './DownloadReportButton'
 import { RecentHistory } from './RecentHistory'
+import { ResetDayButton } from './ResetDayButton'
 import { useReport } from './useReport'
 
 type ReportsSectionProps = {
@@ -25,6 +27,8 @@ export function ReportsSection({ api, deliverers }: ReportsSectionProps) {
   const [period, setPeriod] = useState<ReportPeriod>('day')
   const [referenceDate, setReferenceDate] = useState(today)
   const [delivererId, setDelivererId] = useState('')
+  const [historyVersion, setHistoryVersion] = useState(0)
+  const selectedDeliverer = deliverers.find((deliverer) => deliverer.id === delivererId)
   const { report, loading, error, retry } = useReport(api, period, referenceDate, delivererId || undefined)
 
   return (
@@ -101,8 +105,19 @@ export function ReportsSection({ api, deliverers }: ReportsSectionProps) {
         </label>
       </div>
 
+      {selectedDeliverer && (
+        <DownloadReportButton
+          api={api}
+          period={period}
+          date={referenceDate}
+          delivererId={selectedDeliverer.id}
+          delivererName={selectedDeliverer.name}
+        />
+      )}
+
       <ReportView report={report} loading={loading} error={error} onRetry={retry} />
-      <RecentHistory api={api} today={today} delivererId={delivererId || undefined} />
+      {period === 'day' && <ResetDayButton api={api} date={referenceDate} onReset={() => { retry(); setHistoryVersion((v) => v + 1) }} />}
+      <RecentHistory key={historyVersion} api={api} today={today} delivererId={delivererId || undefined} />
     </section>
   )
 }

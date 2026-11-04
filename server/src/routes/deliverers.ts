@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 
 import type { FastifyInstance } from 'fastify'
-import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise'
+import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
-import { DAILY_ALLOWANCE_CENTS } from '../../../shared/routes.js'
+import { DEFAULT_ALLOWANCE_CENTS } from '../../../shared/routes.js'
 import { getBusinessDate } from '../domain/periods.js'
 import { AppError, notFound, validationError } from '../errors.js'
 import type { AppConfig } from '../config.js'
@@ -16,12 +16,26 @@ const idParamsSchema = {
   },
 } as const
 
+const allowanceCentsSchema = { type: 'integer', minimum: 0, maximum: 1000000 } as const
+
+const allowanceBodySchema = {
+  body: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['valueCents'],
+    properties: { valueCents: allowanceCentsSchema },
+  },
+} as const
+
 const delivererBodySchema = {
   body: {
     type: 'object',
     additionalProperties: false,
     required: ['name'],
-    properties: { name: { type: 'string', minLength: 1, maxLength: 120 } },
+    properties: {
+      name: { type: 'string', minLength: 1, maxLength: 120 },
+      dailyAllowanceCents: allowanceCentsSchema,
+    },
   },
 } as const
 
@@ -33,6 +47,7 @@ const patchDelivererBodySchema = {
     properties: {
       name: { type: 'string', minLength: 1, maxLength: 120 },
       active: { type: 'boolean' },
+      dailyAllowanceCents: allowanceCentsSchema,
     },
   },
 } as const
@@ -43,20 +58,22 @@ const draftBodySchema = {
     additionalProperties: false,
     required: ['routeIds'],
     properties: {
-      routeIds: { type: 'array', maxItems: 35, items: { type: 'string', minLength: 1, maxLength: 80 } },
+      routeIds: { type: 'array', maxItems: 200, items: { type: 'string', minLength: 1, maxLength: 80 } },
     },
   },
 } as const
 
 type IdParams = { id: string }
-type DelivererBody = { name: string }
-type PatchDelivererBody = { name?: string; active?: boolean }
+type DelivererBody = { name: string; dailyAllowanceCents?: number }
+type PatchDelivererBody = { name?: string; active?: boolean; dailyAllowanceCents?: number }
+type AllowanceBody = { valueCents: number }
 type DraftBody = { routeIds: string[] }
 
 interface Deliverer extends RowDataPacket {
   id: string
   name: string
   active: boolean | number
+  daily_allowance_cents: number
 }
 
 interface IdRow extends RowDataPacket {
@@ -80,7 +97,7 @@ async function findDeliverer(
   forUpdate = false,
 ) {
   const [rows] = await connection.execute<Deliverer[]>(
-    `SELECT id, name, active
+    `SELECT id, name, active, daily_allowance_cents
      FROM deliverers
      WHERE id = ? ${activeOnly ? 'AND active = TRUE' : ''}
      LIMIT 1 ${forUpdate ? 'FOR UPDATE' : ''}`,
@@ -90,20 +107,51 @@ async function findDeliverer(
   return deliverer ? { ...deliverer, active: Boolean(deliverer.active) } : undefined
 }
 
-async function validateRouteIds(connection: Pool | PoolConnection, routeIds: string[]) {
-  if (new Set(routeIds).size !== routeIds.length) {
-    throw validationError('A lista de rotas contém valores duplicados.')
+function toDelivererResponse(
+  deliverer: Pick<Deliverer, 'id' | 'name' | 'daily_allowance_cents'> & { active: boolean | number },
+) {
+  return {
+    id: deliverer.id,
+    name: deliverer.name,
+    active: Boolean(deliverer.active),
+    dailyAllowanceCents: Number(deliverer.daily_allowance_cents),
   }
+}
+
+interface ValueRow extends RowDataPacket {
+  value_cents: number | string | null
+}
+
+// Diária do dia: valor já gravado, senão ajuste manual, senão o padrão do entregador.
+async function getAllowanceCents(
+  connection: Pool | PoolConnection,
+  deliverer: Pick<Deliverer, 'id' | 'daily_allowance_cents'>,
+  businessDate: string,
+) {
+  const [rows] = await connection.execute<ValueRow[]>(
+    `SELECT COALESCE(
+       (SELECT value_cents FROM daily_allowances WHERE deliverer_id = ? AND business_date = ?),
+       (SELECT value_cents FROM daily_allowance_overrides WHERE deliverer_id = ? AND business_date = ?)
+     ) AS value_cents`,
+    [deliverer.id, businessDate, deliverer.id, businessDate],
+  )
+  const value = rows[0]?.value_cents
+  return value === null || value === undefined ? Number(deliverer.daily_allowance_cents) : Number(value)
+}
+
+async function validateRouteIds(connection: Pool | PoolConnection, routeIds: string[]) {
   if (routeIds.length === 0) {
     return
   }
 
-  const placeholders = routeIds.map(() => '?').join(', ')
+  // Uma rota pode se repetir na lista: cada repetição é um pedido adicional.
+  const uniqueIds = [...new Set(routeIds)]
+  const placeholders = uniqueIds.map(() => '?').join(', ')
   const [rows] = await connection.execute<IdRow[]>(
     `SELECT id FROM routes WHERE active = TRUE AND id IN (${placeholders})`,
-    routeIds,
+    uniqueIds,
   )
-  if (rows.length !== routeIds.length) {
+  if (rows.length !== uniqueIds.length) {
     throw validationError('Uma ou mais rotas são inexistentes ou estão inativas.')
   }
 }
@@ -128,9 +176,9 @@ export async function registerDelivererRoutes(
     async (request) => {
       const includeInactive = request.query.includeInactive === true
       const [rows] = await pool.query<Deliverer[]>(
-        `SELECT id, name, active FROM deliverers ${includeInactive ? '' : 'WHERE active = TRUE'} ORDER BY name`,
+        `SELECT id, name, active, daily_allowance_cents FROM deliverers ${includeInactive ? '' : 'WHERE active = TRUE'} ORDER BY name`,
       )
-      return { deliverers: rows.map((deliverer) => ({ ...deliverer, active: Boolean(deliverer.active) })) }
+      return { deliverers: rows.map(toDelivererResponse) }
     },
   )
 
@@ -145,11 +193,12 @@ export async function registerDelivererRoutes(
 
       const now = new Date()
       const id = randomUUID()
+      const allowanceCents = request.body.dailyAllowanceCents ?? DEFAULT_ALLOWANCE_CENTS
       try {
         await pool.execute(
-          `INSERT INTO deliverers (id, name, active, created_at, updated_at)
-           VALUES (?, ?, TRUE, ?, ?)`,
-          [id, name, now, now],
+          `INSERT INTO deliverers (id, name, active, daily_allowance_cents, created_at, updated_at)
+           VALUES (?, ?, TRUE, ?, ?, ?)`,
+          [id, name, allowanceCents, now, now],
         )
       } catch (error) {
         if (isDuplicateEntryError(error)) {
@@ -158,7 +207,9 @@ export async function registerDelivererRoutes(
         throw error
       }
 
-      return reply.code(201).send({ deliverer: { id, name, active: true } })
+      return reply.code(201).send({
+        deliverer: { id, name, active: true, dailyAllowanceCents: allowanceCents },
+      })
     },
   )
 
@@ -179,9 +230,14 @@ export async function registerDelivererRoutes(
       try {
         await pool.execute(
           `UPDATE deliverers
-           SET name = ?, active = ?, updated_at = UTC_TIMESTAMP(3)
+           SET name = ?, active = ?, daily_allowance_cents = ?, updated_at = UTC_TIMESTAMP(3)
            WHERE id = ?`,
-          [name ?? existing.name, request.body.active ?? existing.active, existing.id],
+          [
+            name ?? existing.name,
+            request.body.active ?? existing.active,
+            request.body.dailyAllowanceCents ?? existing.daily_allowance_cents,
+            existing.id,
+          ],
         )
       } catch (error) {
         if (isDuplicateEntryError(error)) {
@@ -191,12 +247,52 @@ export async function registerDelivererRoutes(
       }
 
       return {
-        deliverer: {
+        deliverer: toDelivererResponse({
           id: existing.id,
           name: name ?? existing.name,
           active: request.body.active ?? existing.active,
-        },
+          daily_allowance_cents: request.body.dailyAllowanceCents ?? existing.daily_allowance_cents,
+        }),
       }
+    },
+  )
+
+  fastify.get<{ Params: IdParams }>(
+    '/deliverers/:id/allowance',
+    { schema: idParamsSchema, preHandler: fastify.authenticate },
+    async (request) => {
+      const deliverer = await findDeliverer(pool, request.params.id, true)
+      if (!deliverer) {
+        throw notFound('O entregador ativo não foi encontrado.')
+      }
+      const businessDate = getBusinessDate(new Date(), config.businessTimeZone)
+      return { date: businessDate, valueCents: await getAllowanceCents(pool, deliverer, businessDate) }
+    },
+  )
+
+  fastify.put<{ Params: IdParams; Body: AllowanceBody }>(
+    '/deliverers/:id/allowance',
+    { schema: { ...idParamsSchema, ...allowanceBodySchema }, preHandler: fastify.authenticate },
+    async (request) => {
+      const deliverer = await findDeliverer(pool, request.params.id, true)
+      if (!deliverer) {
+        throw notFound('O entregador ativo não foi encontrado.')
+      }
+      const businessDate = getBusinessDate(new Date(), config.businessTimeZone)
+      const { valueCents } = request.body
+
+      // Mantém o ajuste mesmo antes da primeira saída; se a diária do dia já existe, atualiza também.
+      await pool.execute(
+        `INSERT INTO daily_allowance_overrides (deliverer_id, business_date, value_cents, updated_at)
+         VALUES (?, ?, ?, UTC_TIMESTAMP(3))
+         ON DUPLICATE KEY UPDATE value_cents = VALUES(value_cents), updated_at = UTC_TIMESTAMP(3)`,
+        [deliverer.id, businessDate, valueCents],
+      )
+      await pool.execute<ResultSetHeader>(
+        'UPDATE daily_allowances SET value_cents = ? WHERE deliverer_id = ? AND business_date = ?',
+        [valueCents, deliverer.id, businessDate],
+      )
+      return { date: businessDate, valueCents }
     },
   )
 
@@ -249,9 +345,6 @@ export async function registerDelivererRoutes(
       if (request.body.routeIds.length === 0) {
         throw validationError('Uma saída deve conter ao menos uma rota.')
       }
-      if (new Set(request.body.routeIds).size !== request.body.routeIds.length) {
-        throw validationError('A lista de rotas contém valores duplicados.')
-      }
 
       const connection = await pool.getConnection()
       const registeredAt = new Date()
@@ -266,14 +359,16 @@ export async function registerDelivererRoutes(
           throw notFound('O entregador ativo não foi encontrado.')
         }
 
-        const placeholders = request.body.routeIds.map(() => '?').join(', ')
+        // Uma rota repetida na lista representa vários pedidos para o mesmo bairro.
+        const uniqueRouteIds = [...new Set(request.body.routeIds)]
+        const placeholders = uniqueRouteIds.map(() => '?').join(', ')
         const [routes] = await connection.execute<RouteRow[]>(
           `SELECT id, name, value_cents
            FROM routes
            WHERE active = TRUE AND id IN (${placeholders})`,
-          request.body.routeIds,
+          uniqueRouteIds,
         )
-        if (routes.length !== request.body.routeIds.length) {
+        if (routes.length !== uniqueRouteIds.length) {
           throw validationError('Uma ou mais rotas são inexistentes ou estão inativas.')
         }
         const routesById = new Map(routes.map((route) => [route.id, route]))
@@ -303,12 +398,13 @@ export async function registerDelivererRoutes(
         }
 
         let allowanceApplied = true
+        const allowanceCents = await getAllowanceCents(connection, deliverer, businessDate)
         try {
           await connection.execute(
             `INSERT INTO daily_allowances
               (id, deliverer_id, business_date, value_cents, created_at)
              VALUES (?, ?, ?, ?, ?)`,
-            [randomUUID(), deliverer.id, businessDate, DAILY_ALLOWANCE_CENTS, timestamp],
+            [randomUUID(), deliverer.id, businessDate, allowanceCents, timestamp],
           )
         } catch (error) {
           // A diária já existe para esta data; o erro de chave única não desfaz a transação.

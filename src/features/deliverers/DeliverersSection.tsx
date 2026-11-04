@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 
 import { Message } from '../../components/Message'
+import { formatCents, parseMoneyToCents } from '../../domain/money'
 import { getErrorMessage } from '../../services/api/client'
 import type { GestaoApi } from '../../services/api/gestaoApi'
 import type { Deliverer } from '../../types/api'
@@ -18,6 +19,7 @@ export function DeliverersSection({ api, deliverers, onChanged }: DeliverersSect
   const [newName, setNewName] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editName, setEditName] = useState('')
+  const [editAllowance, setEditAllowance] = useState('')
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -51,7 +53,14 @@ export function DeliverersSection({ api, deliverers, onChanged }: DeliverersSect
 
   const handleRename = async (event: FormEvent, deliverer: Deliverer) => {
     event.preventDefault()
-    if (await run(() => api.updateDeliverer(deliverer.id, { name: editName.trim() }), 'Entregador atualizado.')) {
+    const dailyAllowanceCents = parseMoneyToCents(editAllowance)
+    if (dailyAllowanceCents === null) {
+      setError('Informe uma diária válida, por exemplo 35,00.')
+      return
+    }
+
+    const changes = { name: editName.trim(), dailyAllowanceCents }
+    if (await run(() => api.updateDeliverer(deliverer.id, changes), 'Entregador atualizado.')) {
       setEditingId(null)
     }
   }
@@ -108,6 +117,16 @@ export function DeliverersSection({ api, deliverers, onChanged }: DeliverersSect
                   onChange={(event) => setEditName(event.target.value)}
                   className={inputClassName}
                 />
+                <label className="sr-only" htmlFor={`allowance-${deliverer.id}`}>Diária padrão (R$)</label>
+                <input
+                  id={`allowance-${deliverer.id}`}
+                  required
+                  inputMode="decimal"
+                  placeholder="Diária (R$)"
+                  value={editAllowance}
+                  onChange={(event) => setEditAllowance(event.target.value)}
+                  className={` w-28`}
+                />
                 <button type="submit" disabled={busy || !editName.trim()} className={secondaryButton}>Salvar</button>
                 <button type="button" onClick={() => setEditingId(null)} className={secondaryButton}>Cancelar</button>
               </form>
@@ -121,6 +140,7 @@ export function DeliverersSection({ api, deliverers, onChanged }: DeliverersSect
                 >
                   {deliverer.active ? 'Ativo' : 'Inativo'}
                 </span>
+                <span className="text-sm text-violet-300">Diária padrão: {formatCents(deliverer.dailyAllowanceCents)}</span>
               </div>
             )}
 
@@ -132,6 +152,7 @@ export function DeliverersSection({ api, deliverers, onChanged }: DeliverersSect
                   onClick={() => {
                     setEditingId(deliverer.id)
                     setEditName(deliverer.name)
+                    setEditAllowance((deliverer.dailyAllowanceCents / 100).toFixed(2).replace('.', ','))
                     setConfirmingId(null)
                   }}
                   className={secondaryButton}

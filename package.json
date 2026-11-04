@@ -1,8 +1,11 @@
 {
   "name": "app-entregador",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Sistema administrativo de entregas Gestão Motoboy",
+  "author": "Gestão Motoboy",
   "type": "module",
+  "main": "electron/main.cjs",
   "workspaces": [
     "server"
   ],
@@ -11,18 +14,49 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:tunnel": "vite --mode tunnel --port 5174",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run --exclude \"**/dist/**\"",
+    "desktop:dev": "cross-env ELECTRON_RENDERER_URL=http://localhost:5173 electron .",
+    "desktop:start": "npm run build && electron .",
+    "desktop:dist:win": "npm run build && electron-builder --win",
+    "desktop:dist:mac": "npm run build && electron-builder --mac",
     "dev:api": "npm --workspace server run dev",
     "build:api": "npm --workspace server run build",
     "db:migrate": "npm run build:api && npm --workspace server run db:migrate",
     "db:seed": "npm run build:api && npm --workspace server run db:seed",
     "admin:create": "npm run build:api && npm --workspace server run admin:create"
   },
+  "build": {
+    "appId": "br.com.gestaomotoboy.desktop",
+    "productName": "Gestão Motoboy",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.business"
+    }
+  },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "tailwindcss": "^4.3.3"
@@ -32,6 +66,8 @@
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
+    "electron": "^45.0.0",
+    "electron-builder": "^26.18.0",
     "oxlint": "^1.81.0",
     "typescript": "~6.0.2",
     "vite": "^8.3.0",
