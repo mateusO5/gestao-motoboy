@@ -1,3 +1,4 @@
+
 import 'dotenv/config'
 
 export type AppConfig = {
@@ -49,6 +50,7 @@ function readBoolean(name: string, defaultValue: boolean) {
 export function loadConfig(): AppConfig {
   const nodeEnv = process.env.NODE_ENV?.trim() || 'development'
   const businessTimeZone = process.env.BUSINESS_TIME_ZONE?.trim() || 'America/Bahia'
+
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: businessTimeZone })
   } catch {
@@ -66,9 +68,7 @@ export function loadConfig(): AppConfig {
 
   const ssl = readBoolean('DATABASE_SSL', false)
   const password = process.env.DATABASE_PASSWORD ?? ''
-  if (nodeEnv === 'production' && !ssl) {
-    throw new Error('DATABASE_SSL must be true in production.')
-  }
+
   if (nodeEnv === 'production' && !password) {
     throw new Error('DATABASE_PASSWORD must not be empty in production.')
   }
