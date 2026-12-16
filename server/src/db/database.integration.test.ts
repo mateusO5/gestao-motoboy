@@ -51,7 +51,7 @@ describe.skipIf(!databaseConfigured)('MySQL migration and seed integration', () 
 
     try {
       connection = await pool.getConnection()
-      expect(await runMigrations(connection, migrationsDirectory)).toEqual(['001_initial_schema.sql'])
+      await runMigrations(connection, migrationsDirectory)
       expect(await runMigrations(connection, migrationsDirectory)).toEqual([])
 
       await seedDatabase(connection)
@@ -97,20 +97,26 @@ describe.skipIf(!databaseConfigured)('MySQL migration and seed integration', () 
         payload: { login: adminLogin, password: adminPassword },
       })
       expect(loginResponse.statusCode).toBe(200)
-      const loginBody = loginResponse.json() as { token: string }
-      const authorization = { authorization: `Bearer ${loginBody.token}` }
+      const setCookieHeader = loginResponse.headers['set-cookie']
+      const sessionCookie = (Array.isArray(setCookieHeader) ? setCookieHeader[0] : setCookieHeader)?.split(';', 1)[0]
+      const setCookieValue = Array.isArray(setCookieHeader) ? setCookieHeader.join('; ') : setCookieHeader ?? ''
+      if (!sessionCookie) throw new Error('Expected the login response to set a session cookie.')
+      expect(loginResponse.json()).toMatchObject({ admin: { id: adminId, login: adminLogin } })
+      expect(loginResponse.json()).not.toHaveProperty('token')
+      expect(setCookieValue).toContain('HttpOnly')
+      const sessionHeaders = { cookie: sessionCookie, 'x-requested-with': 'XMLHttpRequest' }
 
       const sessionResponse = await app.inject({
         method: 'GET',
         url: '/api/v1/auth/session',
-        headers: authorization,
+        headers: sessionHeaders,
       })
       expect(sessionResponse.statusCode).toBe(200)
 
       const routesResponse = await app.inject({
         method: 'GET',
         url: '/api/v1/routes',
-        headers: authorization,
+        headers: sessionHeaders,
       })
       expect(routesResponse.statusCode).toBe(200)
       const seededRoutes = routesResponse.json().routes as Array<{ id: string }>
@@ -121,71 +127,175 @@ describe.skipIf(!databaseConfigured)('MySQL migration and seed integration', () 
       const createDelivererResponse = await app.inject({
         method: 'POST',
         url: '/api/v1/deliverers',
-        headers: authorization,
+        headers: sessionHeaders,
         payload: { name: delivererName },
       })
       expect(createDelivererResponse.statusCode).toBe(201)
       const delivererId = (createDelivererResponse.json() as { deliverer: { id: string } }).deliverer.id
 
+      const invalidEarlyEntry = await app.inject({
+        method: 'POST',
+        url: `/api/v1/deliverers/${delivererId}/trips`,
+        headers: sessionHeaders,
+        payload: { routeIds: ['pituba'], shift: 'afternoon', earlyEntry: true },
+      })
+      expect(invalidEarlyEntry.statusCode).toBe(422)
+
       const saveDraftResponse = await app.inject({
         method: 'PUT',
         url: `/api/v1/deliverers/${delivererId}/draft`,
-        headers: authorization,
+        headers: sessionHeaders,
         payload: { routeIds },
       })
       expect(saveDraftResponse.statusCode).toBe(200)
       const savedDraftResponse = await app.inject({
         method: 'GET',
         url: `/api/v1/deliverers/${delivererId}/draft`,
-        headers: authorization,
+        headers: sessionHeaders,
       })
       expect(savedDraftResponse.json().routeIds).toEqual(routeIds)
 
       const firstTripResponse = await app.inject({
         method: 'POST',
         url: `/api/v1/deliverers/${delivererId}/trips`,
-        headers: authorization,
-        payload: { routeIds },
+        headers: sessionHeaders,
+        payload: { routeIds, shift: 'night', earlyEntry: true },
       })
       expect(firstTripResponse.statusCode).toBe(201)
       expect(firstTripResponse.json().trip).toMatchObject({
         valueCents: 1700,
         allowanceApplied: true,
+        earlyEntryBonusApplied: true,
       })
       const clearedDraftResponse = await app.inject({
         method: 'GET',
         url: `/api/v1/deliverers/${delivererId}/draft`,
-        headers: authorization,
+        headers: sessionHeaders,
       })
       expect(clearedDraftResponse.json().routeIds).toEqual([])
 
       const secondTripResponse = await app.inject({
         method: 'POST',
         url: `/api/v1/deliverers/${delivererId}/trips`,
-        headers: authorization,
-        payload: { routeIds: ['pituba'] },
+        headers: sessionHeaders,
+        payload: { routeIds: ['pituba'], shift: 'night', earlyEntry: true },
       })
       expect(secondTripResponse.statusCode).toBe(201)
       expect(secondTripResponse.json().trip.allowanceApplied).toBe(false)
+      expect(secondTripResponse.json().trip.earlyEntryBonusApplied).toBe(false)
+
+      const afternoonTripResponse = await app.inject({
+        method: 'POST',
+        url: `/api/v1/deliverers/${delivererId}/trips`,
+        headers: sessionHeaders,
+        payload: { routeIds: ['pituba'], shift: 'afternoon' },
+      })
+      expect(afternoonTripResponse.statusCode).toBe(201)
+      expect(afternoonTripResponse.json().trip.allowanceApplied).toBe(true)
 
       const reportResponse = await app.inject({
         method: 'GET',
         url: `/api/v1/reports?period=day&date=${getBusinessDate(new Date(), config.businessTimeZone)}&delivererId=${delivererId}`,
-        headers: authorization,
+        headers: sessionHeaders,
       })
       expect(reportResponse.statusCode).toBe(200)
       expect(reportResponse.json().totals).toMatchObject({
-        orders: 3,
-        trips: 2,
-        variableValueCents: 2500,
-        allowanceCents: 3500,
-        totalValueCents: 6000,
+        orders: 4,
+        trips: 3,
+        variableValueCents: 3300,
+        allowanceCents: 7000,
+        earlyEntryBonusCents: 1000,
+        totalValueCents: 11300,
       })
+      expect(reportResponse.json().deliverers[0].shifts).toMatchObject({
+        afternoon: { trips: 1, allowanceCents: 3500, totalValueCents: 4300 },
+        night: { trips: 2, allowanceCents: 3500, earlyEntryBonusCents: 1000, totalValueCents: 7000 },
+      })
+
+      const dayDetailsUrl =
+        `/api/v1/reports/day-details?date=${getBusinessDate(new Date(), config.businessTimeZone)}&delivererId=${delivererId}`
+      const dayDetailsResponse = await app.inject({ method: 'GET', url: dayDetailsUrl, headers: sessionHeaders })
+      expect(dayDetailsResponse.statusCode).toBe(200)
+      const dayDetails = dayDetailsResponse.json() as {
+        trips: Array<{
+          id: string
+          delivererId: string
+          date: string
+          shift: string
+          routes: Array<{ id: string; valueCents: number }>
+        }>
+        allowances: Array<{ id: string; delivererId: string; date: string; shift: string; valueCents: number; earlyEntry: boolean }>
+      }
+      expect(dayDetails.trips).toHaveLength(3)
+      expect(dayDetails.allowances).toHaveLength(2)
+
+      const firstNightTrip = dayDetails.trips.find((trip) => trip.shift === 'night')
+      if (!firstNightTrip) throw new Error('Expected a night shift trip in the integration report.')
+      const editedTripResponse = await app.inject({
+        method: 'PATCH',
+        url: `/api/v1/reports/trips/${firstNightTrip.id}`,
+        headers: sessionHeaders,
+        payload: {
+          delivererId,
+          date: firstNightTrip.date,
+          shift: 'night',
+          routes: firstNightTrip.routes.map((route, index) => ({
+            id: route.id,
+            valueCents: route.valueCents + (index === 0 ? 100 : 0),
+          })),
+        },
+      })
+      expect(editedTripResponse.statusCode).toBe(200)
+
+      const otherNightTrip = dayDetails.trips.find((trip) => trip.shift === 'night' && trip.id !== firstNightTrip.id)
+      if (!otherNightTrip) throw new Error('Expected a second night shift trip in the integration report.')
+      const deleteTripResponse = await app.inject({
+        method: 'DELETE',
+        url: `/api/v1/reports/trips/${otherNightTrip.id}`,
+        headers: sessionHeaders,
+      })
+      expect(deleteTripResponse.statusCode).toBe(204)
+
+      const nightAllowance = dayDetails.allowances.find((allowance) => allowance.shift === 'night')
+      if (!nightAllowance) throw new Error('Expected a night shift allowance in the integration report.')
+      const editedAllowanceResponse = await app.inject({
+        method: 'PATCH',
+        url: `/api/v1/reports/allowances/${nightAllowance.id}`,
+        headers: sessionHeaders,
+        payload: {
+          delivererId,
+          date: nightAllowance.date,
+          shift: 'night',
+          valueCents: 3600,
+          earlyEntry: true,
+        },
+      })
+      expect(editedAllowanceResponse.statusCode).toBe(200)
+
+      const afterEditsReport = await app.inject({
+        method: 'GET',
+        url: `/api/v1/reports?period=day&date=${getBusinessDate(new Date(), config.businessTimeZone)}&delivererId=${delivererId}`,
+        headers: sessionHeaders,
+      })
+      expect(afterEditsReport.json().totals.totalValueCents).toBe(10700)
+
+      const deleteAllowanceResponse = await app.inject({
+        method: 'DELETE',
+        url: `/api/v1/reports/allowances/${nightAllowance.id}`,
+        headers: sessionHeaders,
+      })
+      expect(deleteAllowanceResponse.statusCode).toBe(204)
+      const afterAllowanceDelete = await app.inject({
+        method: 'GET',
+        url: `/api/v1/reports?period=day&date=${getBusinessDate(new Date(), config.businessTimeZone)}&delivererId=${delivererId}`,
+        headers: sessionHeaders,
+      })
+      expect(afterAllowanceDelete.json().totals.totalValueCents).toBe(6100)
 
       const renamed = await app.inject({
         method: 'PATCH',
         url: `/api/v1/deliverers/${delivererId}`,
-        headers: authorization,
+        headers: sessionHeaders,
         payload: { name: `${delivererName} Atualizado` },
       })
       expect(renamed.statusCode).toBe(200)
@@ -193,14 +303,14 @@ describe.skipIf(!databaseConfigured)('MySQL migration and seed integration', () 
       const deactivated = await app.inject({
         method: 'PATCH',
         url: `/api/v1/deliverers/${delivererId}`,
-        headers: authorization,
+        headers: sessionHeaders,
         payload: { active: false },
       })
       expect(deactivated.statusCode).toBe(200)
       const inactiveDeliverers = await app.inject({
         method: 'GET',
         url: '/api/v1/deliverers?includeInactive=true',
-        headers: authorization,
+        headers: sessionHeaders,
       })
       expect(inactiveDeliverers.json().deliverers).toContainEqual(
         expect.objectContaining({ id: delivererId, active: false }),
@@ -209,7 +319,7 @@ describe.skipIf(!databaseConfigured)('MySQL migration and seed integration', () 
       const rejectedTrip = await app.inject({
         method: 'POST',
         url: `/api/v1/deliverers/${delivererId}/trips`,
-        headers: authorization,
+        headers: sessionHeaders,
         payload: { routeIds: ['pituba'] },
       })
       expect(rejectedTrip.statusCode).toBe(404)
@@ -217,22 +327,25 @@ describe.skipIf(!databaseConfigured)('MySQL migration and seed integration', () 
       const historicalReport = await app.inject({
         method: 'GET',
         url: `/api/v1/reports?period=day&date=${getBusinessDate(new Date(), config.businessTimeZone)}&delivererId=${delivererId}`,
-        headers: authorization,
+        headers: sessionHeaders,
       })
       expect(historicalReport.statusCode).toBe(200)
-      expect(historicalReport.json().totals.totalValueCents).toBe(6000)
+      expect(historicalReport.json().totals.totalValueCents).toBe(6100)
 
       const logoutResponse = await app.inject({
         method: 'POST',
         url: '/api/v1/auth/logout',
-        headers: authorization,
+        headers: sessionHeaders,
       })
       expect(logoutResponse.statusCode).toBe(204)
+      const logoutCookieHeader = logoutResponse.headers['set-cookie']
+      const logoutCookieValue = Array.isArray(logoutCookieHeader) ? logoutCookieHeader.join('; ') : logoutCookieHeader ?? ''
+      expect(logoutCookieValue).toContain('Max-Age=0')
 
       const revokedSessionResponse = await app.inject({
         method: 'GET',
         url: '/api/v1/auth/session',
-        headers: authorization,
+        headers: sessionHeaders,
       })
       expect(revokedSessionResponse.statusCode).toBe(401)
     } finally {

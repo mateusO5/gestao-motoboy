@@ -27,6 +27,16 @@ describe('API configuration', () => {
     })
   })
 
+  it('requires the isolated development schema in development', () => {
+    setDatabaseEnvironment()
+    vi.stubEnv('NODE_ENV', 'development')
+
+    expect(() => loadConfig()).toThrow('DATABASE_NAME must be "gestao_motoboy_dev"')
+
+    vi.stubEnv('DATABASE_NAME', 'gestao_motoboy_dev')
+    expect(loadConfig().database.name).toBe('gestao_motoboy_dev')
+  })
+
   it('rejects wildcard CORS and unsafe production database settings', () => {
     setDatabaseEnvironment()
     vi.stubEnv('ALLOWED_ORIGINS', '*')

@@ -5,6 +5,7 @@ import type { Pool, RowDataPacket } from 'mysql2/promise'
 
 import { AppError } from '../errors.js'
 import { registerAuthentication } from '../plugins/authentication.js'
+import { clearSessionCookie, createSessionCookie } from '../security/session-cookie.js'
 import { createSessionToken } from '../security/session-token.js'
 import { hashPassword, verifyPassword } from '../security/password.js'
 
@@ -34,7 +35,7 @@ interface SessionExpiryRow extends RowDataPacket {
   expiresAt: string
 }
 
-export async function registerAuthRoutes(fastify: FastifyInstance, pool: Pool) {
+export async function registerAuthRoutes(fastify: FastifyInstance, pool: Pool, secureCookies: boolean) {
   await registerAuthentication(fastify, pool)
 
   fastify.post<{ Body: LoginBody }>(
@@ -69,9 +70,9 @@ export async function registerAuthRoutes(fastify: FastifyInstance, pool: Pool) {
         [sessionId, admin.id, tokenHash, expiresAt],
       )
 
+      reply.header('Set-Cookie', createSessionCookie(token, expiresAt, secureCookies))
       return reply.send({
         admin: { id: admin.id, login: admin.login },
-        token,
         expiresAt: expiresAt.toISOString(),
       })
     },
@@ -98,11 +99,12 @@ export async function registerAuthRoutes(fastify: FastifyInstance, pool: Pool) {
   fastify.post(
     '/auth/logout',
     { preHandler: fastify.authenticate },
-    async (_request, reply) => {
+    async (request, reply) => {
       await pool.execute(
         'UPDATE admin_sessions SET revoked_at = UTC_TIMESTAMP(3) WHERE id = ? AND revoked_at IS NULL',
-        [_request.sessionId],
+        [request.sessionId],
       )
+      reply.header('Set-Cookie', clearSessionCookie(secureCookies))
       return reply.code(204).send()
     },
   )

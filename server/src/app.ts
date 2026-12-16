@@ -27,8 +27,8 @@ export async function buildApp(config: AppConfig, pool: Pool): Promise<FastifyIn
 
   await app.register(cors, {
     origin: (origin, callback) => callback(null, origin === undefined || config.allowedOrigins.includes(origin)),
-    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH'],
-    credentials: false,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
+    credentials: true,
   })
   await app.register(rateLimit, { global: false })
 
@@ -86,7 +86,22 @@ export async function buildApp(config: AppConfig, pool: Pool): Promise<FastifyIn
       })
     }
 
-    request.log.error({ err: error, requestId: request.id }, 'Request failed.')
+    const errorContext = {
+      err: error,
+      requestId: request.id,
+      method: request.method,
+      url: request.url.split('?')[0],
+    }
+    if (config.nodeEnv === 'development') {
+      request.log.error({
+        ...errorContext,
+        errorName: error.name,
+        errorMessage: error.message,
+        errorStack: error.stack,
+      }, 'Unhandled API request failed.')
+    } else {
+      request.log.error(errorContext, 'Request failed.')
+    }
     return reply.code(500).send({
       error: {
         code: 'INTERNAL_ERROR',
@@ -108,7 +123,7 @@ export async function buildApp(config: AppConfig, pool: Pool): Promise<FastifyIn
 
   await app.register(
     async (api) => {
-      await registerAuthRoutes(api, pool)
+      await registerAuthRoutes(api, pool, config.nodeEnv === 'production')
       await registerDelivererRoutes(api, pool, config)
       await registerRouteRoutes(api, pool)
       await registerReportRoutes(api, pool, config)

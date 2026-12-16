@@ -1,63 +1,55 @@
-# Contrato inicial da API
+# Contrato da API
 
-Este contrato é a referência inicial para implementar a API do Gestão Motoboy. A base local é configurada em `VITE_API_BASE_URL`; o exemplo de desenvolvimento é `http://localhost:3000/api/v1`. Em produção, a API deve ser servida por HTTPS.
+A base local é configurada em `VITE_API_BASE_URL`; o exemplo de desenvolvimento é `http://localhost:3000/api/v1`. Em produção, use HTTPS.
 
 ## Regras gerais
 
 - Transporte HTTP com payloads JSON e prefixo `/api/v1`.
 - Identificadores são strings opacas; valores monetários são inteiros em centavos.
-- Operações protegidas usam `Authorization: Bearer <token>`.
-- O login emite um token de sessão opaco, aleatório e expirável. O cliente o mantém somente em memória; reiniciar o aplicativo exige novo login. Logout revoga a sessão no servidor.
-- O servidor armazena somente o hash do token, aplica expiração de sessão após 12 horas e valida a sessão em cada requisição protegida.
-- CORS aceita somente a origem de desenvolvimento configurada e a origem segura registrada pelo aplicativo desktop. Não usar `*`.
+- Operações protegidas usam um cookie de sessão opaco, `HttpOnly`, persistente por até 12 horas e validado pelo banco.
+- O cookie é enviado com `SameSite=Lax` em desenvolvimento e `SameSite=None; Secure` em produção. Mutations autenticadas exigem o cabeçalho `X-Requested-With`.
+- CORS aceita somente origens explicitamente configuradas e credenciais; não usar `*`.
 - O cliente não envia credenciais de banco e nunca se conecta diretamente ao MySQL.
 
 ## Endpoints
 
 | Método e caminho | Autenticação | Comportamento |
 |---|---|---|
-| `GET /health` | Não | Verifica conectividade com o banco; responde `200` quando disponível ou `503` quando indisponível. |
-| `POST /auth/login` | Não | Recebe `{ "login": "...", "password": "..." }`; retorna `200` com `{ "admin": { "id": "...", "login": "..." }, "token": "...", "expiresAt": "..." }`. |
-| `POST /auth/logout` | Sim | Revoga a sessão atual; retorna `204`. |
-| `GET /auth/session` | Sim | Retorna `{ "admin": { "id": "...", "login": "..." }, "expiresAt": "..." }`. |
-| `GET /routes` | Sim | Retorna `{ "routes": [{ "id": "...", "name": "...", "valueCents": 800, "priorityOrder": 1 }] }`. |
-| `GET /deliverers` | Sim | Retorna `{ "deliverers": [{ "id": "...", "name": "...", "active": true }] }`; entregadores inativos podem ser incluídos via `?includeInactive=true`. |
-| `POST /deliverers` | Sim | Recebe `{ "name": "..." }`; cria entregador ativo e retorna `201` com `{ "deliverer": { ... } }`. |
-| `PATCH /deliverers/{id}` | Sim | Atualiza `name` e/ou `active`; retorna `{ "deliverer": { ... } }`. Desativar não remove histórico. |
-| `GET /deliverers/{id}/draft` | Sim | Retorna `{ "routeIds": ["..."] }` para o rascunho do entregador. |
-| `PUT /deliverers/{id}/draft` | Sim | Recebe `{ "routeIds": ["..."] }` e substitui o rascunho; retorna o estado salvo. |
-| `POST /deliverers/{id}/trips` | Sim | Recebe `{ "routeIds": ["..."] }`; registra saída, itens e diária atomicamente e limpa o rascunho do entregador; retorna `201` com `{ "trip": { "id": "...", "delivererId": "...", "registeredAt": "...", "routes": [{ "id": "...", "name": "...", "valueCents": 800 }], "valueCents": 800, "allowanceApplied": true } }`. |
-| `GET /reports?period=day&date=YYYY-MM-DD` | Sim | Retorna o resumo diário. `period` também aceita `week` e `month`; `date` identifica a data, semana ou mês de referência. `delivererId` é um filtro opcional. |
-| `POST /reports/reset` | Sim | Corpo `{ "date": "YYYY-MM-DD" }`. Apaga definitivamente as saídas e diárias do dia e todos os rascunhos de rotas. Retorna `{ date, deletedTrips }`. |
+| `GET /health` | Não | Verifica conectividade com o banco; responde `200` ou `503`. |
+| `POST /auth/login` | Não | Recebe `{ "login": "...", "password": "..." }`; retorna o administrador e define o cookie HttpOnly. |
+| `POST /auth/logout` | Sim | Revoga a sessão atual, limpa o cookie e retorna `204`. |
+| `GET /auth/session` | Sim | Retorna administrador e expiração da sessão. |
+| `GET /routes` | Sim | Retorna rotas ativas, valores em centavos e ordem de prioridade. |
+| `GET /deliverers` | Sim | Retorna entregadores; `?includeInactive=true` inclui inativos. |
+| `POST /deliverers` | Sim | Cria entregador ativo; aceita valor-base opcional da diária. |
+| `PATCH /deliverers/{id}` | Sim | Atualiza nome, estado ativo ou diária-base padrão. |
+| `GET /deliverers/{id}/draft` | Sim | Retorna `{ "routeIds": ["..."] }` do rascunho. |
+| `PUT /deliverers/{id}/draft` | Sim | Substitui os identificadores do rascunho. |
+| `GET /deliverers/{id}/allowance?shift=afternoon` | Sim | Retorna a diária-base de hoje para o turno `afternoon` ou `night`. |
+| `PUT /deliverers/{id}/allowance` | Sim | Recebe `{ "valueCents": 3500, "shift": "night" }` e atualiza o valor-base do turno para hoje. |
+| `POST /deliverers/{id}/trips` | Sim | Recebe `{ "routeIds": ["..."], "shift": "night", "earlyEntry": true }`; `date` pode ser enviada para cadastrar em outro dia. Cria saída, itens e diária atomicamente e limpa o rascunho. |
+| `GET /reports?period=day&date=YYYY-MM-DD` | Sim | Retorna o resumo financeiro; também aceita `period=week` ou `month` e filtro opcional `delivererId`. |
+| `GET /reports/day-details?date=YYYY-MM-DD` | Sim | Lista as saídas, itens de rota e diárias do dia. `delivererId` é opcional. |
+| `PATCH /reports/trips/{id}` | Sim | Corrige entregador, data, turno e valores das rotas em uma transação. Itens omitidos são removidos; lista vazia remove a saída. |
+| `DELETE /reports/trips/{id}` | Sim | Exclui a saída e seus itens; remove a diária do turno se não restarem saídas nesse turno/data. |
+| `PATCH /reports/allowances/{id}` | Sim | Corrige entregador, data, turno, valor-base e entrada antecipada. |
+| `DELETE /reports/allowances/{id}` | Sim | Exclui a diária selecionada. |
+| `GET /reports/deliverer-detail?period&date&delivererId` | Sim | Retorna saídas, rotas e totais do entregador no período (PDF). |
+| `POST /reports/reset` | Sim | Corpo `{ "date": "YYYY-MM-DD" }`; apaga saídas, diárias e rascunhos associados. |
 
-O relatório responde com `{ "period": { "type": "...", "startDate": "...", "endDate": "..." }, "totals": { "orders": 0, "trips": 0, "variableValueCents": 0, "allowanceCents": 0, "totalValueCents": 0 }, "deliverers": [{ "delivererId": "...", "name": "...", "orders": 0, "trips": 0, "variableValueCents": 0, "allowanceCents": 0, "totalValueCents": 0 }] }`.
+O relatório responde com `period`, `totals`, `deliverers` e `byDate`. Os totais contêm `orders`, `trips`, `variableValueCents`, `allowanceCents`, `earlyEntryBonusCents` e `totalValueCents`. Cada entregador e dia inclui o detalhamento em `shifts.afternoon`, `shifts.night` e `shifts.unassigned`. Relatórios semanais e mensais retornam um item `byDate` para cada dia, inclusive dias sem registros.
 
-## Erros
+## Turnos e diárias
 
-Respostas não exitosas usam o formato:
+- Tarde: 11h–16h. Noite: início padrão às 17h, com possibilidade de início às 16h.
+- Encerramento noturno: 22h15 de segunda a quinta e 22h30 de sexta a domingo.
+- Cada turno com saída tem uma diária. A opção `earlyEntry` é aceita somente no turno da noite e adiciona R$ 10,00 uma vez por diária/turno.
+- O servidor valida e calcula os valores; o cliente envia valores em centavos e não é fonte de verdade financeira.
+- Registros anteriores sem turno são classificados pelo horário local (`America/Bahia`) de `registered_at`/`created_at` quando dentro do intervalo de um turno; os demais aparecem como `unassigned`. A migração preserva valores e não concede adicional retroativo.
+- Uma mesma rota pode repetir em `routeIds`; cada ocorrência é um pedido.
 
-```json
-{
-  "error": {
-    "code": "VALIDATION_ERROR",
-    "message": "Os dados enviados são inválidos.",
-    "requestId": "..."
-  }
-}
-```
+## Erros e segurança
 
-Usar status HTTP apropriados: `400` para formato inválido, `401` para ausência ou expiração de autenticação, `403` para operação não permitida, `404` para recurso inexistente, `409` para conflito, `422` para regra de negócio e `500` para falha inesperada. Respostas `500` não expõem stack traces, credenciais ou detalhes internos do banco. Erros de rede devem ser apresentados pelo cliente sem indicar que a operação foi salva.
+Respostas não exitosas usam `{ "error": { "code": "...", "message": "...", "requestId": "..." } }`. Usar status HTTP apropriados: `400` para formato inválido, `401` para ausência/expiração de autenticação, `404` para recurso inexistente, `409` para conflito, `422` para regra de negócio e `500` para falha inesperada. Respostas `500` não expõem stack traces, credenciais ou detalhes internos do banco.
 
-## Configuração e segurança
-
-- Desenvolvimento: definir `VITE_API_BASE_URL` em `.env.local`; `.env.example` contém somente um exemplo sem segredo.
-- Produção: o pipeline de empacotamento define a URL HTTPS da API; o valor não é segredo.
-- CORS deve permitir somente origens explicitamente configuradas. O renderer Electron não tem `nodeIntegration`; `contextIsolation` permanece habilitado e a API aceita exclusivamente operações autenticadas e validadas.
-- O primeiro administrador será provisionado por comando administrativo executado no servidor, com senha solicitada interativamente e sem senha padrão ou segredo versionado.
-
-## Ajustes: quantidade por rota, diária e relatório por entregador
-
-- Entregadores passam a retornar dailyAllowanceCents; POST/PATCH /deliverers aceitam esse campo (padrão 3500, Diego 5500).
-- Uma mesma rota pode repetir em outeIds (rascunho e saída): cada repetição é um pedido.
-- GET /deliverers/:id/allowance e PUT /deliverers/:id/allowance ({ valueCents }): diária de hoje, editável manualmente.
-- GET /reports/deliverer-detail?period&date&delivererId: saídas com rotas e totais do entregador no período (usado no PDF).
+CORS permite somente origens explicitamente configuradas. O cookie é revogado no logout e expira após 12 horas; o frontend restaura a sessão consultando `GET /auth/session`, sem guardar senha ou token em armazenamento acessível ao JavaScript. O renderer Electron mantém `nodeIntegration` desligado e `contextIsolation` habilitado. O primeiro administrador é provisionado por comando executado no servidor, sem senha padrão ou segredo versionado.

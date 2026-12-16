@@ -48,9 +48,9 @@ export function getBusinessDate(instant: Date, timeZone: string) {
   return `${values.year}-${values.month}-${values.day}`
 }
 
-function utcInstantAtLocalMidnight(date: string, timeZone: string) {
+export function localDateTimeToUtc(date: string, hour: number, minute: number, timeZone: string) {
   const localDate = parseDate(date)
-  const targetUtc = localDate.getTime()
+  const targetUtc = localDate.getTime() + (hour * 60 + minute) * 60_000
   let guess = targetUtc
   const formatter = new Intl.DateTimeFormat('en-US', {
     timeZone,
@@ -108,7 +108,7 @@ export function getDateRange(period: ReportPeriod, referenceDate: string, timeZo
   return {
     startDate,
     endDate,
-    startAt: utcInstantAtLocalMidnight(startDate, timeZone),
-    endAt: utcInstantAtLocalMidnight(exclusiveEndDate, timeZone),
+    startAt: localDateTimeToUtc(startDate, 0, 0, timeZone),
+    endAt: localDateTimeToUtc(exclusiveEndDate, 0, 0, timeZone),
   }
 }

@@ -9,16 +9,24 @@ A interface escura em tons de roxo consome a API Node.js/MySQL do projeto; o emp
 - Cadastro, edição, desativação e reativação de entregadores; o histórico é preservado.
 - Seleção do entregador e dos bairros da saída, com rascunho salvo por entregador no servidor.
 - Lista inicial com bairros prioritários e consulta da lista completa em ordem alfabética.
-- Registro da saída com pedidos, valor e diária de R$ 35,00 aplicada uma vez por entregador/dia.
-- Resumo do dia e relatórios diário, semanal (segunda a domingo) e mensal, com filtro por entregador.
+- Registro de saídas com turno explícito e uma diária por entregador/turno/dia.
+- Adicional de R$ 10,00, aplicado uma única vez à diária noturna quando a entrada antecipada às 16h é marcada.
+- Resumo diário e relatórios diário, semanal (segunda a domingo) e mensal, com filtro por entregador, gráfico e detalhamento por turno.
+- Consulta, inclusão, edição e exclusão de saídas/rotas e diárias pelo Resumo e pelos Relatórios.
 - Histórico dos últimos 7 dias, do mais recente para o mais antigo.
+
+### Turnos e diárias
+
+- Tarde: 11h–16h. Noite: início padrão às 17h, com encerramento às 22h15 de segunda a quinta e às 22h30 de sexta a domingo.
+- A opção de início antecipado às 16h é explícita e acrescenta R$ 10,00 somente uma vez à diária noturna daquele dia.
+- Saídas antigas sem turno são agrupadas pelo horário local (`America/Bahia`) quando estiverem dentro desses períodos; diárias antigas sem turno usam o horário de criação para a classificação. O adicional não é inferido retroativamente.
 
 ## Como usar
 
 1. Inicie a API (veja [Executar a API localmente](#executar-a-api-localmente)) e, em outro terminal, `npm run dev`.
 2. Entre com o login criado por `npm run admin:create`.
 3. Na aba **Rotas**, escolha o entregador e clique nos bairros da saída.
-4. Confira pedidos e valor no painel e clique em **Registrar saída**.
+4. Selecione o turno e, se aplicável, marque o início antecipado às 16h. Confira pedidos e valor e clique em **Registrar saída**.
 5. Consulte **Resumo**, **Relatórios** e **Entregadores** pelo menu lateral.
 
 ## Tecnologias
@@ -105,19 +113,18 @@ As Fases 1 a 4 do PRD complementar estão implementadas (itens manuais pendentes
 
 ### Executar a API localmente
 
-Requisitos adicionais: MySQL 8+, Node.js 22.12.0 ou superior, e um schema MySQL criado previamente para a aplicação.
+Requisitos adicionais: MySQL 8+, Node.js 22.12.0 ou superior, e o schema `gestao_motoboy_dev` criado previamente no servidor de desenvolvimento. A API recusa iniciar em `NODE_ENV=development` se `DATABASE_NAME` não for exatamente esse schema.
 
-1. Copie `server/.env.example` para `server/.env` e preencha as credenciais de uma conta MySQL com acesso somente ao schema da aplicação. Não use credenciais de produção em ambiente local.
+1. Copie `server/.env.example` para `server/.env` e preencha as credenciais de uma conta MySQL com acesso somente ao schema `gestao_motoboy_dev`. Não use credenciais de produção em ambiente local.
 2. Na raiz do projeto, instale os workspaces com `npm install`.
-3. Crie o esquema e os dados iniciais, depois provisione o primeiro administrador:
+3. Execute as migrations e provisione o primeiro administrador:
 
 ```bash
 npm run db:migrate
-npm run db:seed
 npm run admin:create
 ```
 
-O comando de provisionamento solicita login e senha interativamente e não fornece senha padrão. Em seguida, inicie o servidor da API:
+O comando de provisionamento solicita login e senha interativamente e não fornece senha padrão. O seed (`npm run db:seed`) é opcional e popula registros de demonstração embutidos no projeto; não o execute se não quiser copiar esses registros para seu ambiente de desenvolvimento. Cadastre dados próprios de simulação pela aplicação. Em seguida, inicie o servidor da API:
 
 ```bash
 npm run dev:api
@@ -149,7 +156,7 @@ npm run desktop:dist:mac   # DMG em release/ (executar no macOS)
 ## Implantação e operação
 
 - **Variáveis de ambiente da API:** veja `server/.env.example`. `ALLOWED_ORIGINS` deve listar apenas as origens necessárias (`app://gestao` para o desktop). Em produção, use HTTPS e `DATABASE_SSL=true`.
-- **Migrações:** `npm run db:migrate` (idempotente, com lock). Dados iniciais: `npm run db:seed`.
+- **Migrações:** `npm run db:migrate` (idempotente, com lock). Inclui campos de turno e diárias por turno; os registros antigos mantêm seus valores e são classificados por horário local no relatório, quando o horário está dentro de um turno. Dados iniciais: `npm run db:seed`.
 - **Administrador:** `npm run admin:create` pede login e senha de forma interativa. Para recuperar o acesso, execute o mesmo comando no servidor com acesso ao banco.
 - **Backup/restauração do MySQL:** `mysqldump --single-transaction -u USUARIO -p gestao_motoboy > backup.sql` e `mysql -u USUARIO -p gestao_motoboy < backup.sql`. Defina frequência, retenção e responsável, e teste a restauração periodicamente.
 - Não versione `.env`, `.env.local`, `server/.env`, dumps de banco nem a pasta `release/`.

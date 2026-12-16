@@ -4,7 +4,8 @@ import type { FastifyInstance } from 'fastify'
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
 import { DEFAULT_ALLOWANCE_CENTS } from '../../../shared/routes.js'
-import { getBusinessDate } from '../domain/periods.js'
+import { getBusinessDate, getDateRange, InvalidDateRangeError } from '../domain/periods.js'
+import { getShiftTimestamp, resolveReportShift, type WorkShift } from '../domain/shifts.js'
 import { AppError, notFound, validationError } from '../errors.js'
 import type { AppConfig } from '../config.js'
 
@@ -22,8 +23,20 @@ const allowanceBodySchema = {
   body: {
     type: 'object',
     additionalProperties: false,
-    required: ['valueCents'],
-    properties: { valueCents: allowanceCentsSchema },
+    required: ['valueCents', 'shift'],
+    properties: {
+      valueCents: allowanceCentsSchema,
+      shift: { type: 'string', enum: ['afternoon', 'night'] },
+    },
+  },
+} as const
+
+const allowanceQuerySchema = {
+  querystring: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['shift'],
+    properties: { shift: { type: 'string', enum: ['afternoon', 'night'] } },
   },
 } as const
 
@@ -56,9 +69,12 @@ const draftBodySchema = {
   body: {
     type: 'object',
     additionalProperties: false,
-    required: ['routeIds'],
+    required: ['routeIds', 'shift'],
     properties: {
       routeIds: { type: 'array', maxItems: 200, items: { type: 'string', minLength: 1, maxLength: 80 } },
+      shift: { type: 'string', enum: ['afternoon', 'night'] },
+      earlyEntry: { type: 'boolean' },
+      date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
     },
   },
 } as const
@@ -66,8 +82,8 @@ const draftBodySchema = {
 type IdParams = { id: string }
 type DelivererBody = { name: string; dailyAllowanceCents?: number }
 type PatchDelivererBody = { name?: string; active?: boolean; dailyAllowanceCents?: number }
-type AllowanceBody = { valueCents: number }
-type DraftBody = { routeIds: string[] }
+type AllowanceBody = { valueCents: number; shift: WorkShift }
+type DraftBody = { routeIds: string[]; shift: WorkShift; earlyEntry?: boolean; date?: string }
 
 interface Deliverer extends RowDataPacket {
   id: string
@@ -87,6 +103,12 @@ interface DraftRow extends RowDataPacket {
 interface RouteRow extends RowDataPacket {
   id: string
   name: string
+  value_cents: number | string
+}
+
+interface LegacyAllowanceRow extends RowDataPacket {
+  id: string
+  created_at: string
   value_cents: number | string
 }
 
@@ -127,13 +149,34 @@ async function getAllowanceCents(
   connection: Pool | PoolConnection,
   deliverer: Pick<Deliverer, 'id' | 'daily_allowance_cents'>,
   businessDate: string,
+  shift: WorkShift,
+  timeZone: string,
 ) {
+  const [legacyRows] = await connection.execute<LegacyAllowanceRow[]>(
+    `SELECT id, created_at, value_cents FROM daily_allowances
+     WHERE deliverer_id = ? AND business_date = ? AND shift = 'legacy'
+     LIMIT 1`,
+    [deliverer.id, businessDate],
+  )
+  const legacyAllowance = legacyRows.find((row) =>
+    resolveReportShift(
+      'legacy',
+      new Date(`${String(row.created_at).replace(' ', 'T')}Z`),
+      timeZone,
+    ) === shift,
+  )
+  if (legacyAllowance) return Number(legacyAllowance.value_cents)
+
   const [rows] = await connection.execute<ValueRow[]>(
     `SELECT COALESCE(
-       (SELECT value_cents FROM daily_allowances WHERE deliverer_id = ? AND business_date = ?),
-       (SELECT value_cents FROM daily_allowance_overrides WHERE deliverer_id = ? AND business_date = ?)
+       (SELECT value_cents FROM daily_allowances
+        WHERE deliverer_id = ? AND business_date = ? AND shift = ?),
+       (SELECT value_cents FROM daily_allowance_overrides
+        WHERE deliverer_id = ? AND business_date = ? AND shift = ?),
+       (SELECT value_cents FROM daily_allowance_overrides
+        WHERE deliverer_id = ? AND business_date = ? AND shift = 'legacy')
      ) AS value_cents`,
-    [deliverer.id, businessDate, deliverer.id, businessDate],
+    [deliverer.id, businessDate, shift, deliverer.id, businessDate, shift, deliverer.id, businessDate],
   )
   const value = rows[0]?.value_cents
   return value === null || value === undefined ? Number(deliverer.daily_allowance_cents) : Number(value)
@@ -257,16 +300,20 @@ export async function registerDelivererRoutes(
     },
   )
 
-  fastify.get<{ Params: IdParams }>(
+  fastify.get<{ Params: IdParams; Querystring: { shift: WorkShift } }>(
     '/deliverers/:id/allowance',
-    { schema: idParamsSchema, preHandler: fastify.authenticate },
+    { schema: { ...idParamsSchema, ...allowanceQuerySchema }, preHandler: fastify.authenticate },
     async (request) => {
       const deliverer = await findDeliverer(pool, request.params.id, true)
       if (!deliverer) {
         throw notFound('O entregador ativo não foi encontrado.')
       }
       const businessDate = getBusinessDate(new Date(), config.businessTimeZone)
-      return { date: businessDate, valueCents: await getAllowanceCents(pool, deliverer, businessDate) }
+      return {
+        date: businessDate,
+        shift: request.query.shift,
+        valueCents: await getAllowanceCents(pool, deliverer, businessDate, request.query.shift, config.businessTimeZone),
+      }
     },
   )
 
@@ -274,25 +321,34 @@ export async function registerDelivererRoutes(
     '/deliverers/:id/allowance',
     { schema: { ...idParamsSchema, ...allowanceBodySchema }, preHandler: fastify.authenticate },
     async (request) => {
-      const deliverer = await findDeliverer(pool, request.params.id, true)
-      if (!deliverer) {
-        throw notFound('O entregador ativo não foi encontrado.')
-      }
       const businessDate = getBusinessDate(new Date(), config.businessTimeZone)
-      const { valueCents } = request.body
-
-      // Mantém o ajuste mesmo antes da primeira saída; se a diária do dia já existe, atualiza também.
-      await pool.execute(
-        `INSERT INTO daily_allowance_overrides (deliverer_id, business_date, value_cents, updated_at)
-         VALUES (?, ?, ?, UTC_TIMESTAMP(3))
-         ON DUPLICATE KEY UPDATE value_cents = VALUES(value_cents), updated_at = UTC_TIMESTAMP(3)`,
-        [deliverer.id, businessDate, valueCents],
-      )
-      await pool.execute<ResultSetHeader>(
-        'UPDATE daily_allowances SET value_cents = ? WHERE deliverer_id = ? AND business_date = ?',
-        [valueCents, deliverer.id, businessDate],
-      )
-      return { date: businessDate, valueCents }
+      const { valueCents, shift } = request.body
+      const connection = await pool.getConnection()
+      try {
+        await connection.beginTransaction()
+        const deliverer = await findDeliverer(connection, request.params.id, true, true)
+        if (!deliverer) {
+          throw notFound('O entregador ativo não foi encontrado.')
+        }
+        await connection.execute(
+          `INSERT INTO daily_allowance_overrides (deliverer_id, business_date, shift, value_cents, updated_at)
+           VALUES (?, ?, ?, ?, UTC_TIMESTAMP(3))
+           ON DUPLICATE KEY UPDATE value_cents = VALUES(value_cents), updated_at = UTC_TIMESTAMP(3)`,
+          [deliverer.id, businessDate, shift, valueCents],
+        )
+        await connection.execute<ResultSetHeader>(
+          `UPDATE daily_allowances SET value_cents = ?
+           WHERE deliverer_id = ? AND business_date = ? AND shift = ?`,
+          [valueCents, deliverer.id, businessDate, shift],
+        )
+        await connection.commit()
+        return { date: businessDate, shift, valueCents }
+      } catch (error) {
+        await connection.rollback()
+        throw error
+      } finally {
+        connection.release()
+      }
     },
   )
 
@@ -345,9 +401,28 @@ export async function registerDelivererRoutes(
       if (request.body.routeIds.length === 0) {
         throw validationError('Uma saída deve conter ao menos uma rota.')
       }
+      if (request.body.earlyEntry && request.body.shift !== 'night') {
+        throw validationError('A entrada antecipada só pode ser aplicada ao turno da noite.')
+      }
 
+      let registeredAt = new Date()
+      if (request.body.date) {
+        try {
+          getDateRange('day', request.body.date, config.businessTimeZone)
+        } catch (error) {
+          if (error instanceof InvalidDateRangeError) {
+            throw validationError('A data informada não é uma data válida.')
+          }
+          throw error
+        }
+        registeredAt = new Date(getShiftTimestamp(
+          request.body.date,
+          request.body.shift,
+          request.body.earlyEntry ?? false,
+          config.businessTimeZone,
+        ))
+      }
       const connection = await pool.getConnection()
-      const registeredAt = new Date()
       const tripId = randomUUID()
       let transactionStarted = false
 
@@ -384,8 +459,8 @@ export async function registerDelivererRoutes(
         const businessDate = getBusinessDate(registeredAt, config.businessTimeZone)
 
         await connection.execute(
-          'INSERT INTO trips (id, deliverer_id, registered_at, created_at) VALUES (?, ?, ?, ?)',
-          [tripId, deliverer.id, timestamp, timestamp],
+          'INSERT INTO trips (id, deliverer_id, registered_at, shift, created_at) VALUES (?, ?, ?, ?, ?)',
+          [tripId, deliverer.id, timestamp, request.body.shift, timestamp],
         )
 
         for (const route of orderedRoutes) {
@@ -398,20 +473,73 @@ export async function registerDelivererRoutes(
         }
 
         let allowanceApplied = true
-        const allowanceCents = await getAllowanceCents(connection, deliverer, businessDate)
-        try {
-          await connection.execute(
-            `INSERT INTO daily_allowances
-              (id, deliverer_id, business_date, value_cents, created_at)
-             VALUES (?, ?, ?, ?, ?)`,
-            [randomUUID(), deliverer.id, businessDate, allowanceCents, timestamp],
-          )
-        } catch (error) {
-          // A diária já existe para esta data; o erro de chave única não desfaz a transação.
-          if (!isDuplicateEntryError(error)) {
-            throw error
-          }
+        const allowanceCents = await getAllowanceCents(
+          connection,
+          deliverer,
+          businessDate,
+          request.body.shift,
+          config.businessTimeZone,
+        )
+        let earlyEntryBonusApplied = request.body.earlyEntry ?? false
+        const [legacyRows] = await connection.execute<LegacyAllowanceRow[]>(
+          `SELECT id, created_at FROM daily_allowances
+           WHERE deliverer_id = ? AND business_date = ? AND shift = 'legacy'
+           LIMIT 1 FOR UPDATE`,
+          [deliverer.id, businessDate],
+        )
+        const legacyAllowance = legacyRows.find((row) =>
+          resolveReportShift(
+            'legacy',
+            new Date(`${String(row.created_at).replace(' ', 'T')}Z`),
+            config.businessTimeZone,
+          ) === request.body.shift,
+        )
+        if (legacyAllowance) {
           allowanceApplied = false
+          if (request.body.earlyEntry) {
+            const [updated] = await connection.execute<ResultSetHeader>(
+              `UPDATE daily_allowances
+               SET early_entry = TRUE
+               WHERE id = ? AND early_entry = FALSE`,
+              [legacyAllowance.id],
+            )
+            earlyEntryBonusApplied = updated.affectedRows > 0
+          } else {
+            earlyEntryBonusApplied = false
+          }
+        } else {
+          try {
+            await connection.execute(
+              `INSERT INTO daily_allowances
+                (id, deliverer_id, business_date, shift, value_cents, early_entry, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)`,
+              [
+                randomUUID(),
+                deliverer.id,
+                businessDate,
+                request.body.shift,
+                allowanceCents,
+                request.body.earlyEntry ?? false,
+                timestamp,
+              ],
+            )
+          } catch (error) {
+            if (!isDuplicateEntryError(error)) {
+              throw error
+            }
+            allowanceApplied = false
+            if (request.body.earlyEntry) {
+              const [updated] = await connection.execute<ResultSetHeader>(
+                `UPDATE daily_allowances
+                 SET early_entry = TRUE
+                 WHERE deliverer_id = ? AND business_date = ? AND shift = ? AND early_entry = FALSE`,
+                [deliverer.id, businessDate, request.body.shift],
+              )
+              earlyEntryBonusApplied = updated.affectedRows > 0
+            } else {
+              earlyEntryBonusApplied = false
+            }
+          }
         }
         await connection.execute('DELETE FROM deliverer_drafts WHERE deliverer_id = ?', [deliverer.id])
         await connection.commit()
@@ -422,6 +550,8 @@ export async function registerDelivererRoutes(
             id: tripId,
             delivererId: deliverer.id,
             registeredAt: registeredAt.toISOString(),
+            shift: request.body.shift,
+            earlyEntry: Boolean(request.body.earlyEntry),
             routes: orderedRoutes.map((route) => ({
               id: route.id,
               name: route.name,
@@ -429,6 +559,7 @@ export async function registerDelivererRoutes(
             })),
             valueCents,
             allowanceApplied,
+            earlyEntryBonusApplied,
           },
         })
       } catch (error) {

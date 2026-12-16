@@ -68,6 +68,11 @@ export function loadConfig(): AppConfig {
 
   const ssl = readBoolean('DATABASE_SSL', false)
   const password = process.env.DATABASE_PASSWORD ?? ''
+  const databaseName = requiredValue('DATABASE_NAME')
+
+  if (nodeEnv === 'development' && databaseName !== 'gestao_motoboy_dev') {
+    throw new Error('DATABASE_NAME must be "gestao_motoboy_dev" in development.')
+  }
 
   if (nodeEnv === 'production' && !password) {
     throw new Error('DATABASE_PASSWORD must not be empty in production.')
@@ -84,7 +89,7 @@ export function loadConfig(): AppConfig {
       port: readPort('DATABASE_PORT', '3306'),
       user: requiredValue('DATABASE_USER'),
       password,
-      name: requiredValue('DATABASE_NAME'),
+      name: databaseName,
       ssl,
     },
   }

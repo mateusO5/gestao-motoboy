@@ -4,6 +4,7 @@ import { Message } from '../../components/Message'
 import { formatCents, parseMoneyToCents } from '../../domain/money'
 import { getErrorMessage } from '../../services/api/client'
 import type { GestaoApi } from '../../services/api/gestaoApi'
+import type { WorkShift } from '../../types/api'
 
 type AllowanceCardProps = {
   api: GestaoApi
@@ -13,6 +14,7 @@ type AllowanceCardProps = {
 
 export function AllowanceCard({ api, delivererId, delivererName }: AllowanceCardProps) {
   const [valueCents, setValueCents] = useState<number | null>(null)
+  const [shift, setShift] = useState<WorkShift>('night')
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -22,14 +24,14 @@ export function AllowanceCard({ api, delivererId, delivererName }: AllowanceCard
     let cancelled = false
 
     api
-      .getAllowance(delivererId)
+      .getAllowance(delivererId, shift)
       .then((allowance) => !cancelled && setValueCents(allowance.valueCents))
       .catch((reason: unknown) => !cancelled && setError(getErrorMessage(reason)))
 
     return () => {
       cancelled = true
     }
-  }, [api, delivererId])
+  }, [api, delivererId, shift])
 
   const startEditing = () => {
     setText(((valueCents ?? 0) / 100).toFixed(2).replace('.', ','))
@@ -48,7 +50,7 @@ export function AllowanceCard({ api, delivererId, delivererName }: AllowanceCard
     setBusy(true)
     setError(null)
     try {
-      const allowance = await api.setAllowance(delivererId, cents)
+      const allowance = await api.setAllowance(delivererId, cents, shift)
       setValueCents(allowance.valueCents)
       setEditing(false)
     } catch (reason) {
@@ -62,12 +64,30 @@ export function AllowanceCard({ api, delivererId, delivererName }: AllowanceCard
     <div className="rounded-2xl border border-emerald-300/30 bg-gradient-to-br from-emerald-500/20 to-violet-500/20 p-5 shadow-lg shadow-black/20">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="text-xs uppercase tracking-wide text-emerald-100">Diária de hoje · {delivererName}</div>
+          <div className="text-xs uppercase tracking-wide text-emerald-100">
+            Diária de hoje · turno {shift === 'afternoon' ? 'da tarde' : 'da noite'} · {delivererName}
+          </div>
           <div className="mt-1 text-3xl font-bold text-white">
             {valueCents === null ? '…' : formatCents(valueCents)}
           </div>
-          <p className="mt-1 text-xs text-violet-200">Entra no relatório a partir da primeira saída do dia.</p>
+          <p className="mt-1 text-xs text-violet-200">Uma diária por turno com saída; o adicional antecipado é gerenciado no registro.</p>
         </div>
+
+        <label className="text-sm text-violet-100">
+          Turno
+          <select
+            value={shift}
+            disabled={editing}
+            onChange={(event) => {
+              setValueCents(null)
+              setShift(event.target.value as WorkShift)
+            }}
+            className="mt-1 block rounded-xl border border-white/10 bg-[#1c1028] px-3 py-2 text-white"
+          >
+            <option value="afternoon">Tarde</option>
+            <option value="night">Noite</option>
+          </select>
+        </label>
 
         {editing ? (
           <form onSubmit={save} className="flex flex-wrap items-end gap-2">

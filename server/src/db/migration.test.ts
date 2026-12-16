@@ -22,4 +22,15 @@ describe('initial MySQL schema', () => {
 
     expect(tableStatements).toHaveLength(8)
   })
+
+  it('adds shift-specific trips and allowances without rewriting existing records', async () => {
+    const migrationPath = fileURLToPath(new URL('../../db/migrations/003_shift_allowances.sql', import.meta.url))
+    const migration = await readFile(migrationPath, 'utf8')
+
+    expect(migration).toContain("ADD COLUMN shift ENUM('afternoon', 'night') NULL")
+    expect(migration).toContain('ADD COLUMN early_entry BOOLEAN NOT NULL DEFAULT FALSE')
+    expect(migration).toContain('uq_daily_allowances_deliverer_date_shift')
+    expect(migration).not.toContain('UPDATE trips')
+    expect(migration).not.toContain('UPDATE daily_allowances')
+  })
 })

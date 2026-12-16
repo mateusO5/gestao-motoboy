@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { addDays, dateToWeekInput, formatDate, getTodayKey, monthInputToDate, weekInputToDate } from './dates'
+import { addDays, addMonths, dateToWeekInput, formatDate, getTodayKey, monthInputToDate, startOfWeek, weekInputToDate } from './dates'
 import { formatCents } from './money'
 
 describe('date helpers', () => {
@@ -27,6 +27,12 @@ describe('date helpers', () => {
     expect(dateToWeekInput('2026-10-27')).toBe('2026-W44')
     expect(dateToWeekInput('2025-12-29')).toBe('2026-W01')
     expect(dateToWeekInput('2027-01-01')).toBe('2026-W53')
+  })
+
+  it('moves report periods across month and year boundaries', () => {
+    expect(startOfWeek('2027-01-01')).toBe('2026-12-28')
+    expect(addMonths('2026-12-01', 1)).toBe('2027-01-01')
+    expect(addMonths('2027-01-01', -1)).toBe('2026-12-01')
   })
 })
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError, apiRequest, getErrorMessage } from './client'
-import { createGestaoApi } from './gestaoApi'
+import { createGestaoApi, login, restoreSession } from './gestaoApi'
 
 function mockFetch(response: Response | Error) {
   const fetchMock = vi.fn(async () => {
@@ -31,6 +31,49 @@ describe('API client', () => {
     expect(getErrorMessage(error)).toBe('Login ou senha inválidos.')
   })
 
+  it('logs technical API failures in development without query parameters', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockFetch(Response.json(
+      { error: { code: 'INTERNAL_ERROR', message: 'Ocorreu um erro interno.', requestId: 'request-123' } },
+      { status: 500 },
+    ))
+
+    await expect(apiRequest('/reports?period=day&date=2026-12-10')).rejects.toMatchObject({ code: 'INTERNAL_ERROR' })
+
+    expect(consoleError).toHaveBeenCalledWith(
+      '[API] /api/v1/reports request failed',
+      expect.objectContaining({ requestId: 'request-123' }),
+    )
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain('2026-12-10')
+  })
+
+  it('logs in without exposing the session token and restores the admin from the cookie', async () => {
+    const admin = { id: 'admin-1', login: 'manager' }
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      Response.json({ admin, expiresAt: '2026-12-16T03:00:00.000Z' }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(login('manager', 'password')).resolves.toEqual({ admin })
+    await expect(restoreSession()).resolves.toEqual({ admin })
+
+    const loginOptions = fetchMock.mock.calls[0]?.[1]
+    const restoreOptions = fetchMock.mock.calls[1]?.[1]
+    expect(loginOptions?.credentials).toBe('include')
+    expect(restoreOptions?.credentials).toBe('include')
+    expect(new Headers(restoreOptions?.headers).get('X-Requested-With')).toBe('XMLHttpRequest')
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain('/api/v1/auth/session')
+  })
+
+  it('treats a rejected session cookie as a signed-out state', async () => {
+    mockFetch(Response.json(
+      { error: { code: 'UNAUTHENTICATED', message: 'A sessão expirou.' } },
+      { status: 401 },
+    ))
+
+    await expect(restoreSession()).resolves.toBeNull()
+  })
+
   it('explains connection failures without claiming success', async () => {
     mockFetch(new TypeError('Failed to fetch'))
 
@@ -47,14 +90,15 @@ describe('API client', () => {
     await expect(apiRequest('/auth/logout', { method: 'POST' })).resolves.toBeUndefined()
   })
 
-  it('sends the session token and notifies when the session is no longer valid', async () => {
+  it('sends cookie credentials and notifies when the session is no longer valid', async () => {
     const fetchMock = mockFetch(Response.json({ error: { code: 'UNAUTHORIZED', message: 'Sessão inválida.' } }, { status: 401 }))
     const onUnauthorized = vi.fn()
 
-    await expect(createGestaoApi('token-de-teste', onUnauthorized).getRoutes()).rejects.toBeInstanceOf(ApiError)
+    await expect(createGestaoApi(onUnauthorized).getRoutes()).rejects.toBeInstanceOf(ApiError)
 
     expect(onUnauthorized).toHaveBeenCalledOnce()
-    const headers = (fetchMock.mock.calls[0] as unknown as [unknown, RequestInit])[1].headers as Headers
-    expect(headers.get('Authorization')).toBe('Bearer token-de-teste')
+    const requestOptions = (fetchMock.mock.calls[0] as unknown as [unknown, RequestInit])[1]
+    expect(requestOptions.credentials).toBe('include')
+    expect(new Headers(requestOptions.headers).has('Authorization')).toBe(false)
   })
 })

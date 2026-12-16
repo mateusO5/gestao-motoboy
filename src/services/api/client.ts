@@ -8,7 +8,6 @@ type ApiErrorBody = {
 
 export type ApiRequestOptions = Omit<RequestInit, 'body'> & {
   body?: unknown
-  sessionToken?: string
 }
 
 function isApiErrorBody(value: unknown): value is ApiErrorBody {
@@ -54,48 +53,54 @@ export async function apiRequest(path: string, options: ApiRequestOptions = {}):
     throw new Error('A variável VITE_API_BASE_URL não foi configurada.')
   }
 
-  const { body, sessionToken, ...requestOptions } = options
+  const { body, ...requestOptions } = options
   const headers = new Headers(requestOptions.headers)
   headers.set('Accept', 'application/json')
+  headers.set('X-Requested-With', 'XMLHttpRequest')
 
   if (body !== undefined) {
     headers.set('Content-Type', 'application/json')
   }
 
-  if (sessionToken) {
-    headers.set('Authorization', `Bearer ${sessionToken}`)
-  }
+  const url = new URL(path.replace(/^\/+/, ''), `${baseUrl.replace(/\/+$/, '')}/`)
+  try {
+    const response = await fetch(url, {
+      ...requestOptions,
+      credentials: 'include',
+      body: body === undefined ? undefined : JSON.stringify(body),
+      headers,
+    })
 
-  const response = await fetch(new URL(path.replace(/^\/+/, ''), `${baseUrl.replace(/\/+$/, '')}/`), {
-    ...requestOptions,
-    body: body === undefined ? undefined : JSON.stringify(body),
-    headers,
-  })
-
-  if (response.status === 204) {
-    return undefined
-  }
-
-  const responseBody: unknown = await response.json().catch(() => undefined)
-
-  if (!response.ok) {
-    if (!isApiErrorBody(responseBody)) {
-      throw new ApiError('A API retornou uma resposta de erro inválida.', response.status, 'INVALID_ERROR_RESPONSE')
+    if (response.status === 204) {
+      return undefined
     }
 
-    throw new ApiError(
-      responseBody.error.message,
-      response.status,
-      responseBody.error.code,
-      responseBody.error.requestId,
-    )
-  }
+    const responseBody: unknown = await response.json().catch(() => undefined)
 
-  if (responseBody === undefined) {
-    throw new ApiError('A API retornou uma resposta inválida.', response.status, 'INVALID_RESPONSE')
-  }
+    if (!response.ok) {
+      if (!isApiErrorBody(responseBody)) {
+        throw new ApiError('A API retornou uma resposta de erro inválida.', response.status, 'INVALID_ERROR_RESPONSE')
+      }
 
-  return responseBody
+      throw new ApiError(
+        responseBody.error.message,
+        response.status,
+        responseBody.error.code,
+        responseBody.error.requestId,
+      )
+    }
+
+    if (responseBody === undefined) {
+      throw new ApiError('A API retornou uma resposta inválida.', response.status, 'INVALID_RESPONSE')
+    }
+
+    return responseBody
+  } catch (error) {
+    if (import.meta.env.DEV) {
+      console.error(`[API] ${url.pathname} request failed`, error)
+    }
+    throw error
+  }
 }
 
 export function getErrorMessage(error: unknown) {

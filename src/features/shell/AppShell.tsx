@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { Message } from '../../components/Message'
 import { createGestaoApi } from '../../services/api/gestaoApi'
-import { getErrorMessage } from '../../services/api/client'
+import { ApiError, getErrorMessage } from '../../services/api/client'
 import type { Deliverer, Route, Session } from '../../types/api'
 import { DeliverersSection } from '../deliverers/DeliverersSection'
 import { ReportsSection } from '../reports/ReportsSection'
@@ -25,7 +25,7 @@ const navigationItems: { id: Section; label: string }[] = [
 ]
 
 export function AppShell({ session, onLogout, onSessionExpired }: AppShellProps) {
-  const api = useMemo(() => createGestaoApi(session.token, onSessionExpired), [session.token, onSessionExpired])
+  const api = useMemo(() => createGestaoApi(onSessionExpired), [onSessionExpired])
   const [activeSection, setActiveSection] = useState<Section>('routes')
   const [routes, setRoutes] = useState<Route[]>([])
   const [deliverers, setDeliverers] = useState<Deliverer[]>([])
@@ -33,6 +33,7 @@ export function AppShell({ session, onLogout, onSessionExpired }: AppShellProps)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [selectedDelivererId, setSelectedDelivererId] = useState<string | null>(null)
+  const [logoutError, setLogoutError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -68,9 +69,15 @@ export function AppShell({ session, onLogout, onSessionExpired }: AppShellProps)
   }, [api])
 
   const handleLogout = async () => {
-    // O token expira no servidor mesmo que a revogação falhe por falta de conexão.
-    await api.logout().catch(() => undefined)
-    onLogout()
+    setLogoutError(null)
+    try {
+      await api.logout()
+      onLogout()
+    } catch (reason) {
+      if (!(reason instanceof ApiError && reason.statusCode === 401)) {
+        setLogoutError(getErrorMessage(reason))
+      }
+    }
   }
 
   const renderContent = () => {
@@ -95,9 +102,9 @@ export function AppShell({ session, onLogout, onSessionExpired }: AppShellProps)
 
     switch (activeSection) {
       case 'summary':
-        return <SummarySection api={api} />
+        return <SummarySection api={api} deliverers={deliverers} routes={routes} />
       case 'reports':
-        return <ReportsSection api={api} deliverers={deliverers} />
+        return <ReportsSection api={api} deliverers={deliverers} routes={routes} />
       case 'deliverers':
         return <DeliverersSection api={api} deliverers={deliverers} onChanged={reloadDeliverers} />
       default:
@@ -147,7 +154,10 @@ export function AppShell({ session, onLogout, onSessionExpired }: AppShellProps)
         </div>
       </aside>
 
-      <main className="min-w-0 flex-1 p-4 lg:p-8">{renderContent()}</main>
+      <main className="min-w-0 flex-1 space-y-4 p-4 lg:p-8">
+        {logoutError && <Message kind="error">{logoutError}</Message>}
+        {renderContent()}
+      </main>
     </div>
   )
 }

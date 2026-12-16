@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { Pool, RowDataPacket } from 'mysql2/promise'
 
 import { AppError } from '../errors.js'
+import { readSessionCookie } from '../security/session-cookie.js'
 
 export type AdminIdentity = {
   id: string
@@ -36,9 +37,18 @@ export async function registerAuthentication(fastify: FastifyInstance, pool: Poo
   fastify.decorateRequest('sessionId', null)
 
   fastify.decorate('authenticate', async (request: FastifyRequest, _reply: FastifyReply) => {
-    const token = getBearerToken(request)
+    const cookieToken = readSessionCookie(request.headers.cookie)
+    const token = cookieToken ?? getBearerToken(request)
     if (!token) {
       throw new AppError(401, 'UNAUTHENTICATED', 'É necessário autenticar para acessar este recurso.')
+    }
+
+    if (
+      cookieToken &&
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) &&
+      request.headers['x-requested-with'] !== 'XMLHttpRequest'
+    ) {
+      throw new AppError(403, 'CSRF_PROTECTION_FAILED', 'A solicitação não passou pela validação de segurança.')
     }
 
     const tokenHash = createHash('sha256').update(token).digest('hex')

@@ -16,6 +16,16 @@ export function addDays(dateKey: string, days: number) {
   return date.toISOString().slice(0, 10)
 }
 
+export function startOfWeek(dateKey: string) {
+  const date = new Date(`${dateKey}T00:00:00Z`)
+  return addDays(dateKey, -((date.getUTCDay() + 6) % 7))
+}
+
+export function addMonths(dateKey: string, months: number) {
+  const [year, month] = dateKey.split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1 + months, 1)).toISOString().slice(0, 10)
+}
+
 export function formatDate(dateKey: string) {
   const [year, month, day] = dateKey.split('-')
   return `${day}/${month}/${year}`

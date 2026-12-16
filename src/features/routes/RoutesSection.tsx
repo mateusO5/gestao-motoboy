@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Moon, Sun } from 'lucide-react'
 
 import { Message } from '../../components/Message'
 import { formatCents } from '../../domain/money'
@@ -14,7 +15,7 @@ import {
 } from '../../domain/routes'
 import { getErrorMessage } from '../../services/api/client'
 import type { GestaoApi } from '../../services/api/gestaoApi'
-import type { Deliverer, Route } from '../../types/api'
+import type { Deliverer, Route, WorkShift } from '../../types/api'
 import { AllowanceCard } from './AllowanceCard'
 
 type RoutesSectionProps = {
@@ -37,6 +38,8 @@ export function RoutesSection({ api, routes, deliverers, selectedDelivererId, on
   const [draftError, setDraftError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
+  const [shift, setShift] = useState<WorkShift>('night')
+  const [earlyEntry, setEarlyEntry] = useState(false)
   // Grava os rascunhos em ordem para que uma resposta antiga não sobrescreva uma seleção mais nova.
   const saveQueue = useRef<Promise<unknown>>(Promise.resolve())
 
@@ -85,6 +88,11 @@ export function RoutesSection({ api, routes, deliverers, selectedDelivererId, on
       .catch((reason: unknown) => setError(`Não foi possível salvar o rascunho: ${getErrorMessage(reason)}`))
   }
 
+  const selectShift = (nextShift: WorkShift) => {
+    setShift(nextShift)
+    if (nextShift !== 'night') setEarlyEntry(false)
+  }
+
   const registerTrip = async () => {
     if (!deliverer || orderCount === 0) {
       return
@@ -96,11 +104,12 @@ export function RoutesSection({ api, routes, deliverers, selectedDelivererId, on
 
     try {
       await saveQueue.current
-      const trip = await api.registerTrip(deliverer.id, selectedRouteIds)
+      const trip = await api.registerTrip(deliverer.id, selectedRouteIds, shift, earlyEntry)
       setSelectedRouteIds([])
       setSuccess(
         `Saída registrada para ${deliverer.name}: ${trip.routes.length} pedidos, ${formatCents(trip.valueCents)}.` +
-          (trip.allowanceApplied ? ' A diária do dia foi aplicada.' : ''),
+          (trip.allowanceApplied ? ' A diária do turno foi aplicada.' : '') +
+          (trip.earlyEntryBonusApplied ? ' Adicional de R$ 10,00 aplicado.' : ''),
       )
     } catch (reason) {
       setError(`${getErrorMessage(reason)} A seleção foi mantida para uma nova tentativa.`)
@@ -255,6 +264,116 @@ export function RoutesSection({ api, routes, deliverers, selectedDelivererId, on
               <span className="text-xl font-bold text-white">{formatCents(tripValueCents)}</span>
             </div>
           </div>
+
+          <fieldset className="space-y-3">
+            <legend className="mb-2 text-sm font-medium text-violet-200">Turno da saída</legend>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
+              <label className="block cursor-pointer">
+                <input
+                  type="radio"
+                  name="trip-shift"
+                  value="afternoon"
+                  checked={shift === 'afternoon'}
+                  onChange={() => selectShift('afternoon')}
+                  className="peer sr-only"
+                />
+                <span
+                  className={`flex min-h-24 items-start justify-between gap-3 rounded-2xl border p-4 transition peer-focus-visible:ring-2 peer-focus-visible:ring-violet-300 ${
+                    shift === 'afternoon'
+                      ? 'border-violet-300 bg-violet-500/20 ring-1 ring-violet-300/50'
+                      : 'border-white/10 bg-white/5 hover:border-violet-300/50 hover:bg-white/10'
+                  }`}
+                >
+                  <span className="flex items-start gap-3">
+                    <Sun aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
+                    <span>
+                      <span className="block text-sm font-semibold text-white">Turno da tarde</span>
+                      <span className="mt-1 block text-xs text-violet-200">11h às 16h</span>
+                    </span>
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                      shift === 'afternoon' ? 'border-violet-200 bg-violet-300' : 'border-white/30'
+                    }`}
+                  >
+                    {shift === 'afternoon' && <span className="h-1.5 w-1.5 rounded-full bg-[#1c1028]" />}
+                  </span>
+                </span>
+              </label>
+
+              <div className="space-y-3">
+                <label className="block cursor-pointer">
+                  <input
+                    type="radio"
+                    name="trip-shift"
+                    value="night"
+                    checked={shift === 'night'}
+                    onChange={() => selectShift('night')}
+                    className="peer sr-only"
+                  />
+                  <span
+                    className={`flex min-h-24 items-start justify-between gap-3 rounded-2xl border p-4 transition peer-focus-visible:ring-2 peer-focus-visible:ring-violet-300 ${
+                      shift === 'night'
+                        ? 'border-violet-300 bg-violet-500/20 ring-1 ring-violet-300/50'
+                        : 'border-white/10 bg-white/5 hover:border-violet-300/50 hover:bg-white/10'
+                    }`}
+                  >
+                    <span className="flex items-start gap-3">
+                      <Moon aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-violet-300" />
+                      <span>
+                        <span className="block text-sm font-semibold text-white">Turno da noite</span>
+                        <span className="mt-1 block text-xs leading-relaxed text-violet-200">
+                          17h às 22h15 (seg. a qui.)<br />
+                          17h às 22h30 (sex. a dom.)
+                        </span>
+                      </span>
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                        shift === 'night' ? 'border-violet-200 bg-violet-300' : 'border-white/30'
+                      }`}
+                    >
+                      {shift === 'night' && <span className="h-1.5 w-1.5 rounded-full bg-[#1c1028]" />}
+                    </span>
+                  </span>
+                </label>
+
+                {shift === 'night' && (
+                  <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/10 px-3 py-3 transition hover:bg-white/5">
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium text-violet-100">Entrada antecipada</span>
+                      <span className="mt-1 block text-xs leading-relaxed text-violet-300">
+                        Chegada às 16h • Adicional de R$ 10,00 na diária
+                      </span>
+                    </span>
+                    <span className="relative inline-flex shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={earlyEntry}
+                        onChange={(event) => setEarlyEntry(event.target.checked)}
+                        aria-label="Entrada antecipada"
+                        className="peer sr-only"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className={`flex h-6 w-11 items-center rounded-full p-0.5 transition peer-focus-visible:ring-2 peer-focus-visible:ring-violet-300 ${
+                          earlyEntry ? 'bg-violet-400' : 'bg-white/20'
+                        }`}
+                      >
+                        <span
+                          className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                            earlyEntry ? 'translate-x-5' : 'translate-x-0'
+                          }`}
+                        />
+                      </span>
+                    </span>
+                  </label>
+                )}
+              </div>
+            </div>
+          </fieldset>
 
           <button
             type="button"

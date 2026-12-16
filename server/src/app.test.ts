@@ -61,6 +61,18 @@ describe('API request handling', () => {
     })
   })
 
+  it('requires the CSRF request header for cookie-authenticated mutations', async () => {
+    const app = await createTestApp()
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/logout',
+      headers: { cookie: `gestao_motoboy_session=${'a'.repeat(43)}` },
+    })
+
+    expect(response.statusCode).toBe(403)
+    expect(response.json().error.code).toBe('CSRF_PROTECTION_FAILED')
+  })
+
   it('validates login input before reaching the database', async () => {
     const app = await createTestApp()
     const response = await app.inject({
@@ -89,6 +101,7 @@ describe('API request handling', () => {
       headers: {
         origin: 'http://localhost:5173',
         'access-control-request-method': 'POST',
+        'access-control-request-headers': 'content-type,x-requested-with',
       },
     })
     const rejected = await app.inject({
@@ -101,6 +114,8 @@ describe('API request handling', () => {
     })
 
     expect(allowed.headers['access-control-allow-origin']).toBe('http://localhost:5173')
+    expect(allowed.headers['access-control-allow-credentials']).toBe('true')
+    expect(allowed.headers['access-control-allow-headers']).toContain('x-requested-with')
     expect(rejected.headers['access-control-allow-origin']).toBeUndefined()
   })
 })
