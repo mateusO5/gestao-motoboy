@@ -74,8 +74,16 @@ export function loadConfig(): AppConfig {
     throw new Error('DATABASE_NAME must be "gestao_motoboy_dev" in development.')
   }
 
-  if (nodeEnv === 'production' && !password) {
-    throw new Error('DATABASE_PASSWORD must not be empty in production.')
+  if (nodeEnv === 'production') {
+    if (databaseName !== 'railway') {
+      throw new Error('DATABASE_NAME must be "railway" in production.')
+    }
+    if (process.env.DATABASE_SSL !== 'true' || !ssl) {
+      throw new Error('DATABASE_SSL must be set to "true" in production.')
+    }
+    if (!password) {
+      throw new Error('DATABASE_PASSWORD must not be empty in production.')
+    }
   }
 
   return {
