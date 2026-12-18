@@ -69,6 +69,17 @@ const draftBodySchema = {
   body: {
     type: 'object',
     additionalProperties: false,
+    required: ['routeIds'],
+    properties: {
+      routeIds: { type: 'array', maxItems: 200, items: { type: 'string', minLength: 1, maxLength: 80 } },
+    },
+  },
+} as const
+
+const tripBodySchema = {
+  body: {
+    type: 'object',
+    additionalProperties: false,
     required: ['routeIds', 'shift'],
     properties: {
       routeIds: { type: 'array', maxItems: 200, items: { type: 'string', minLength: 1, maxLength: 80 } },
@@ -83,7 +94,8 @@ type IdParams = { id: string }
 type DelivererBody = { name: string; dailyAllowanceCents?: number }
 type PatchDelivererBody = { name?: string; active?: boolean; dailyAllowanceCents?: number }
 type AllowanceBody = { valueCents: number; shift: WorkShift }
-type DraftBody = { routeIds: string[]; shift: WorkShift; earlyEntry?: boolean; date?: string }
+type DraftBody = { routeIds: string[] }
+type TripBody = { routeIds: string[]; shift: WorkShift; earlyEntry?: boolean; date?: string }
 
 interface Deliverer extends RowDataPacket {
   id: string
@@ -394,9 +406,9 @@ export async function registerDelivererRoutes(
     },
   )
 
-  fastify.post<{ Params: IdParams; Body: DraftBody }>(
+  fastify.post<{ Params: IdParams; Body: TripBody }>(
     '/deliverers/:id/trips',
-    { schema: { ...idParamsSchema, ...draftBodySchema }, preHandler: fastify.authenticate },
+    { schema: { ...idParamsSchema, ...tripBodySchema }, preHandler: fastify.authenticate },
     async (request, reply) => {
       if (request.body.routeIds.length === 0) {
         throw validationError('Uma saída deve conter ao menos uma rota.')

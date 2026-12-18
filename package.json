@@ -69,6 +69,7 @@
     "@vitejs/plugin-react": "^6.1.1",
     "electron": "^45.0.0",
     "electron-builder": "^26.18.0",
+    "jsdom": "^31.3.0",
     "oxlint": "^1.81.0",
     "typescript": "~6.0.2",
     "vite": "^8.3.0",

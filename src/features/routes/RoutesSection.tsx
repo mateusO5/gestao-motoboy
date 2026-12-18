@@ -32,6 +32,7 @@ export function RoutesSection({ api, routes, deliverers, selectedDelivererId, on
 
   const [selectedRouteIds, setSelectedRouteIds] = useState<string[]>([])
   const [loadingDraft, setLoadingDraft] = useState(selectedDelivererId !== null)
+  const [savingDraft, setSavingDraft] = useState(false)
   const [draftAttempt, setDraftAttempt] = useState(0)
   const [showAllRoutes, setShowAllRoutes] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -42,6 +43,8 @@ export function RoutesSection({ api, routes, deliverers, selectedDelivererId, on
   const [earlyEntry, setEarlyEntry] = useState(false)
   // Grava os rascunhos em ordem para que uma resposta antiga não sobrescreva uma seleção mais nova.
   const saveQueue = useRef<Promise<unknown>>(Promise.resolve())
+  const pendingDraftSaves = useRef(0)
+  const latestDraftSave = useRef(0)
 
   const delivererId = deliverer?.id ?? null
 
@@ -82,10 +85,22 @@ export function RoutesSection({ api, routes, deliverers, selectedDelivererId, on
     }
 
     setSelectedRouteIds(routeIds)
+    setError(null)
     setSuccess(null)
+    const saveSequence = ++latestDraftSave.current
+    pendingDraftSaves.current += 1
+    setSavingDraft(true)
     saveQueue.current = saveQueue.current
       .then(() => api.saveDraft(delivererId, routeIds))
-      .catch((reason: unknown) => setError(`Não foi possível salvar o rascunho: ${getErrorMessage(reason)}`))
+      .catch((reason: unknown) => {
+        if (saveSequence === latestDraftSave.current) {
+          setError(`Não foi possível salvar o rascunho: ${getErrorMessage(reason)}`)
+        }
+      })
+      .finally(() => {
+        pendingDraftSaves.current -= 1
+        if (pendingDraftSaves.current === 0) setSavingDraft(false)
+      })
   }
 
   const selectShift = (nextShift: WorkShift) => {
@@ -138,7 +153,7 @@ export function RoutesSection({ api, routes, deliverers, selectedDelivererId, on
             key={item.id}
             type="button"
             aria-pressed={item.id === delivererId}
-            disabled={busy}
+            disabled={busy || savingDraft}
             onClick={() => onSelectDeliverer(item.id)}
             className={`rounded-full border px-4 py-2 text-sm font-medium transition ${
               item.id === delivererId
