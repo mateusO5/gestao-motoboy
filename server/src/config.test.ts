@@ -13,9 +13,10 @@ function setDatabaseEnvironment() {
   vi.stubEnv('ALLOWED_ORIGINS', 'http://localhost:5173')
 }
 
-function setProductionEnvironment() {
+function setProductionEnvironment(host = 'mysql.external.example') {
   setDatabaseEnvironment()
   vi.stubEnv('NODE_ENV', 'production')
+  vi.stubEnv('DATABASE_HOST', host)
   vi.stubEnv('DATABASE_PASSWORD', 'test-password')
   vi.stubEnv('DATABASE_NAME', 'railway')
   vi.stubEnv('DATABASE_SSL', 'true')
@@ -58,20 +59,45 @@ describe('API configuration', () => {
     expect(() => loadConfig()).toThrow('DATABASE_NAME must be "railway" in production.')
   })
 
-  it('requires explicitly enabled SSL in production', () => {
-    setProductionEnvironment()
+  it('allows disabled SSL for the private Railway database host', () => {
+    setProductionEnvironment('mysql.railway.internal')
     vi.stubEnv('DATABASE_SSL', 'false')
-    expect(() => loadConfig()).toThrow('DATABASE_SSL must be set to "true" in production.')
 
-    setProductionEnvironment()
-    vi.stubEnv('DATABASE_SSL', undefined)
-    expect(() => loadConfig()).toThrow('DATABASE_SSL must be set to "true" in production.')
+    expect(loadConfig().database).toMatchObject({
+      host: 'mysql.railway.internal',
+      name: 'railway',
+      ssl: false,
+    })
   })
 
-  it('returns production SSL settings for the MySQL pool', () => {
+  it('requires an explicit DATABASE_SSL setting in production', () => {
+    setProductionEnvironment()
+    vi.stubEnv('DATABASE_SSL', undefined)
+    expect(() => loadConfig()).toThrow('DATABASE_SSL must be explicitly set in production.')
+  })
+
+  it('rejects external production database connections without SSL', () => {
+    setProductionEnvironment()
+    vi.stubEnv('DATABASE_SSL', 'false')
+
+    expect(() => loadConfig()).toThrow('DATABASE_SSL must be set to "true" for external production database connections.')
+  })
+
+  it('accepts external production database connections with SSL', () => {
     setProductionEnvironment()
 
-    expect(loadConfig().database).toMatchObject({ name: 'railway', ssl: true })
+    expect(loadConfig().database).toMatchObject({
+      host: 'mysql.external.example',
+      name: 'railway',
+      ssl: true,
+    })
+  })
+
+  it('does not treat a lookalike external hostname as a private Railway host', () => {
+    setProductionEnvironment('mysql.railway.internal.example.com')
+    vi.stubEnv('DATABASE_SSL', 'false')
+
+    expect(() => loadConfig()).toThrow('DATABASE_SSL must be set to "true" for external production database connections.')
   })
 
   it('requires a database password in production', () => {

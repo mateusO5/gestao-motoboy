@@ -66,6 +66,8 @@ export function loadConfig(): AppConfig {
     throw new Error('ALLOWED_ORIGINS must contain explicit origins and cannot include "*".')
   }
 
+  const databaseHost = requiredValue('DATABASE_HOST')
+  const databaseSslSetting = process.env.DATABASE_SSL
   const ssl = readBoolean('DATABASE_SSL', false)
   const password = process.env.DATABASE_PASSWORD ?? ''
   const databaseName = requiredValue('DATABASE_NAME')
@@ -78,8 +80,11 @@ export function loadConfig(): AppConfig {
     if (databaseName !== 'railway') {
       throw new Error('DATABASE_NAME must be "railway" in production.')
     }
-    if (process.env.DATABASE_SSL !== 'true' || !ssl) {
-      throw new Error('DATABASE_SSL must be set to "true" in production.')
+    if (databaseSslSetting === undefined) {
+      throw new Error('DATABASE_SSL must be explicitly set in production.')
+    }
+    if (!ssl && !databaseHost.toLowerCase().endsWith('.railway.internal')) {
+      throw new Error('DATABASE_SSL must be set to "true" for external production database connections.')
     }
     if (!password) {
       throw new Error('DATABASE_PASSWORD must not be empty in production.')
@@ -93,7 +98,7 @@ export function loadConfig(): AppConfig {
     businessTimeZone,
     allowedOrigins,
     database: {
-      host: requiredValue('DATABASE_HOST'),
+      host: databaseHost,
       port: readPort('DATABASE_PORT', '3306'),
       user: requiredValue('DATABASE_USER'),
       password,

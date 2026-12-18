@@ -15,6 +15,6 @@ export function createDatabasePool(config: AppConfig['database']): Pool {
     timezone: 'Z',
     supportBigNumbers: true,
     bigNumberStrings: true,
-    ssl: config.ssl ? { rejectUnauthorized: true } : undefined,
+    ...(config.ssl ? { ssl: { rejectUnauthorized: true } } : {}),
   })
 }
